@@ -6,7 +6,7 @@ import type { FramePlayer } from '../sim/snapshot';
 import type { Racket } from '../sim/rackets';
 import type { SwingKind } from '../sim/match';
 import { racketMesh } from './racket';
-import { bodyToWorld, type LiveArm, type V3 } from '../sim/arm';
+import { armJoints, bodyToWorld, type LiveArm, type V3 } from '../sim/arm';
 import { HANDLE_L, HEAD_L } from '../sim/rackets';
 
 /**
@@ -123,12 +123,21 @@ export class PlayerView {
   readonly racket: THREE.Group;
   /** Colour of the live racket's motion trail. */
   trailColor = '#e7f53a';
+  /** First person: this is you — no body, just your arm and racket where the sim has them. */
+  firstPerson = false;
+  private fpArm: THREE.Group | null = null;
+  private readonly look: Look;
   private readonly ring: THREE.Mesh;
   /** Smoothed racket-arm pose (so a new swing eases in). */
   private pose: Pose = READY;
+  private facing: number | null = null;
   private readonly rest: Array<[THREE.Bone, THREE.Quaternion]> = [];
 
+  private readonly human: boolean;
+
   constructor(look: Look, racket: Racket, human: boolean, ringColor: string) {
+    this.look = look;
+    this.human = human;
     const g = gltf!;
     this.body = cloneSkinned(g.scene) as THREE.Group;
     const box = new THREE.Box3().setFromObject(g.scene);
@@ -159,7 +168,7 @@ export class PlayerView {
     });
     // Rest poses of the bones we turn by hand: reset every frame so turns don't pile up (the clips
     // don't drive all of them).
-    for (const n of ['Torso', 'Chest', 'UpperArmR', 'LowerArmR', 'WristR', 'UpperArmL', 'LowerArmL', 'WristL']) {
+    for (const n of ['Torso', 'Chest', 'Neck', 'Head', 'UpperArmR', 'LowerArmR', 'WristR', 'UpperArmL', 'LowerArmL', 'WristL']) {
       const b = this.bones[n];
       if (b) this.rest.push([b, b.quaternion.clone()]);
     }
@@ -194,9 +203,15 @@ export class PlayerView {
   /** `ball`: where the ball is (the swing reaches up / down for it). Racket is added to `scene` by the caller. */
   update(f: FramePlayer, dt: number, ball: THREE.Vector3): void {
     this.root.position.set(f.x, f.y, f.z);
-    this.root.rotation.y = f.facing;
+    // Turn smoothly (the sim's facing follows the ball every tick).
+    if (this.facing === null) this.facing = f.facing;
+    let df = f.facing - this.facing;
+    while (df > Math.PI) df -= Math.PI * 2;
+    while (df < -Math.PI) df += Math.PI * 2;
+    this.facing += df * Math.min(1, dt * 9);
+    this.root.rotation.y = this.facing;
     // Legs: run / side-step / back-pedal by the velocity relative to facing.
-    const fx = Math.sin(f.facing), fz = Math.cos(f.facing);
+    const fx = Math.sin(this.facing), fz = Math.cos(this.facing);
     const vf = f.vx * fx + f.vz * fz;
     const vr = f.vx * -fz + f.vz * fx;
     const speed = Math.hypot(f.vx, f.vz);
@@ -214,9 +229,18 @@ export class PlayerView {
     for (const [b, q] of this.rest) b.quaternion.copy(q);
     this.mixer.update(dt);
     this.root.updateMatrixWorld(true);
+    this.lookAtBall(ball, dt);
+    // First person: your own arm, drawn from the same joints the sim hits with.
+    this.body.visible = !(this.firstPerson && f.arm);
+    this.ring.visible = this.human && !(this.firstPerson && f.arm);
+    if (this.fpArm) this.fpArm.visible = !!(this.firstPerson && f.arm);
+    if (this.firstPerson && f.arm) {
+      this.fpPose(f.arm, f, dt);
+      return;
+    }
     // The racket arm: your own (camera motion play), or the animated swing.
     if (f.arm) {
-      this.liveArm(f.arm, f.facing, dt);
+      this.liveArm(f.arm, this.facing, dt);
       return;
     }
     this.liveSm = null;
@@ -277,6 +301,92 @@ export class PlayerView {
     this.racket.position.copy(hand).addScaledVector(rd, -0.05);
   }
 
+  /** Where the head's looking (yaw about up, pitch up), smoothed. */
+  private gaze = { yaw: 0, pitch: 0 };
+
+  /** Every player watches the ball: neck and head share the turn, within what a neck can do. */
+  private lookAtBall(ball: THREE.Vector3, dt: number): void {
+    const head = this.bones['Head'];
+    const neck = this.bones['Neck'];
+    if (!head) return;
+    const f = this.facing ?? 0;
+    const fwd = new THREE.Vector3(Math.sin(f), 0, Math.cos(f));
+    const left = new THREE.Vector3(Math.cos(f), 0, -Math.sin(f));
+    const to = ball.clone().sub(head.getWorldPosition(new THREE.Vector3()));
+    const yaw = Math.max(-1.2, Math.min(1.2, Math.atan2(to.dot(left), to.dot(fwd))));
+    const pitch = Math.max(-0.6, Math.min(1.0, Math.atan2(to.y, Math.hypot(to.dot(left), to.dot(fwd)))));
+    const k = Math.min(1, dt * 8);
+    this.gaze.yaw += (yaw - this.gaze.yaw) * k;
+    this.gaze.pitch += (pitch - this.gaze.pitch) * k;
+    const turn = (share: number) => {
+      const qy = new THREE.Quaternion().setFromAxisAngle(UP, this.gaze.yaw * share);
+      const axis = left.clone().applyQuaternion(qy);
+      // Looking up = turning about the (turned) left axis the other way.
+      const qp = new THREE.Quaternion().setFromAxisAngle(axis, -this.gaze.pitch * share);
+      return qp.multiply(qy);
+    };
+    if (neck) rotateWorld(neck, turn(0.35));
+    rotateWorld(head, turn(0.65));
+  }
+
+  /** First person: arm + racket straight from the sim's joints (a real arm's proportions). */
+  private fpPose(a: LiveArm, f: FramePlayer, dt: number): void {
+    if (!this.fpArm) this.fpArm = this.buildFpArm();
+    // No extra smoothing: the phone's arm arrives smooth (and every ms of easing is lag you'd feel).
+    const k = Math.min(1, dt * 400);
+    const sm = this.liveSm;
+    const w = (v: V3) => new THREE.Vector3(...v);
+    if (!sm) this.liveSm = { yaw: a.yaw, upper: w(a.upper), fore: w(a.fore), dir: w(a.dir), normal: w(a.normal) };
+    else {
+      sm.yaw += (a.yaw - sm.yaw) * k;
+      sm.upper.lerp(w(a.upper), k).normalize();
+      sm.fore.lerp(w(a.fore), k).normalize();
+      sm.dir.lerp(w(a.dir), k).normalize();
+      sm.normal.lerp(w(a.normal), k).normalize();
+    }
+    const L = this.liveSm!;
+    const arm: LiveArm = { ...a, yaw: L.yaw, upper: L.upper.toArray() as V3, fore: L.fore.toArray() as V3, dir: L.dir.toArray() as V3, normal: L.normal.toArray() as V3 };
+    const j = armJoints(arm);
+    const origin: V3 = [f.x, f.y, f.z];
+    const P = (v: V3) => new THREE.Vector3(...bodyToWorld(f.facing, v, origin));
+    const S = P(j.shoulder);
+    const E = P(j.elbow);
+    const Wr = P(j.wrist);
+    const [upper, fore, hand] = this.fpArm.children as [THREE.Mesh, THREE.Mesh, THREE.Mesh];
+    const bone = (m: THREE.Mesh, a0: THREE.Vector3, b0: THREE.Vector3) => {
+      m.position.copy(a0).add(b0).multiplyScalar(0.5);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b0.clone().sub(a0).normalize());
+      m.scale.set(1, a0.distanceTo(b0), 1);
+    };
+    bone(upper, S, E);
+    bone(fore, E, Wr);
+    hand.position.copy(Wr);
+    const rd = new THREE.Vector3(...bodyToWorld(f.facing, arm.dir));
+    let normal = new THREE.Vector3(...bodyToWorld(f.facing, arm.normal));
+    normal = normal.addScaledVector(rd, -normal.dot(rd)).normalize();
+    if (normal.lengthSq() < 0.01) normal.set(0, 1, 0);
+    const xAxis = new THREE.Vector3().crossVectors(rd, normal).normalize();
+    this.racket.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, rd, normal));
+    this.racket.position.copy(Wr).addScaledVector(rd, -0.05);
+  }
+
+  private buildFpArm(): THREE.Group {
+    const g = new THREE.Group();
+    const skin = new THREE.MeshStandardMaterial({ color: this.look.skin, roughness: 0.7 });
+    const sleeve = new THREE.MeshStandardMaterial({ color: this.look.shirt, roughness: 0.7 });
+    // Unit-height cylinders, stretched to each bone's length.
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 1, 14), sleeve);
+    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.033, 1, 14), skin);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.045, 14, 10), skin);
+    for (const m of [upper, fore, hand]) {
+      m.castShadow = true;
+      m.frustumCulled = false;
+    }
+    g.add(upper, fore, hand);
+    this.racket.parent?.add(g);
+    return g;
+  }
+
   /** Centre of the racket face (world) — for the motion trail. */
   racketHead(out: THREE.Vector3): THREE.Vector3 {
     return this.racket.localToWorld(out.set(0, HANDLE_L + HEAD_L / 2, 0));
@@ -293,7 +403,7 @@ export class PlayerView {
     const wrist = B['WristR'];
     const torso = B['Torso'] ?? B['Chest'];
     if (!upper || !lower || !wrist) return;
-    const fwd = v1.set(Math.sin(f.facing), 0, Math.cos(f.facing));
+    const fwd = v1.set(Math.sin((this.facing ?? f.facing)), 0, Math.cos((this.facing ?? f.facing)));
     const right = v2.set(-fwd.z, 0, fwd.x);
     // Shoulders turn into the shot.
     if (torso && pose.turn) rotateWorld(torso, new THREE.Quaternion().setFromAxisAngle(UP, -pose.turn));

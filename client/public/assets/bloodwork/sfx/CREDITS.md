@@ -1,0 +1,157 @@
+# Bloodwork sound sources
+
+All recordings are Creative Commons 0 (public domain) from freesound.org, cut and levelled by tools/bw-sfx/build.py.
+
+- m_scream: “Male Screams [1]” by marc3122 — https://freesound.org/s/556976/
+- m_scream: “human male scream multi” by JohnsonBrandEditing — https://freesound.org/s/173944/
+- m_scream: “human male scream 5” by JohnsonBrandEditing — https://freesound.org/s/243382/
+- m_scream: “Male Scream” by bananplyte — https://freesound.org/s/540454/
+- m_scream: “Pain man scream” by Piement_infernal — https://freesound.org/s/724173/
+- m_scream: “Man in excruciating pain” by Sebasteks — https://freesound.org/s/876075/
+- m_scream: “Victim Screaming” by qubodup — https://freesound.org/s/813310/
+- m_scream: “Man screams in pain.mp3” by stuxer — https://freesound.org/s/401210/
+- m_scream: “Man screaming.wav” by Archeos — https://freesound.org/s/325548/
+- m_grunt: “Voice_AdultMale_PainGrunts_09.wav” by MrFossy — https://freesound.org/s/547209/
+- m_grunt: “Male Grunts” by Kodack — https://freesound.org/s/256603/
+- m_grunt: “Male Grunts” by abraksil — https://freesound.org/s/727827/
+- m_grunt: “Male Grunting In Pain” by elynch0901 — https://freesound.org/s/464486/
+- m_grunt: “male_hurt9.ogg” by micahlg — https://freesound.org/s/413186/
+- m_grunt: “Bullet Hit Grunts” by MilkyMilkshke — https://freesound.org/s/211536/
+- m_grunt: “human grunts 3” by Halgrimm — https://freesound.org/s/218895/
+- m_grunt: “GRUNT 1.wav” by vmgraw — https://freesound.org/s/257710/
+- m_grunt: “GRUNT 2.wav” by vmgraw — https://freesound.org/s/257709/
+- m_grunt: “Medium Male Pain Grunts” by unfa — https://freesound.org/s/610998/
+- m_grunt: “MaleGrunt3.wav” by BranndyBottle — https://freesound.org/s/464685/
+- m_grunt: “Male_Grunts.aiff” by sketchygio — https://freesound.org/s/144907/
+- m_grunt: “Grunts_Various Male.mp3” by SnowFightStudios — https://freesound.org/s/643670/
+- m_groan: “groans.wav” by iggy1345 — https://freesound.org/s/103072/
+- m_groan: “Pain part 1: groan, torture, suffering, despair, man, male” by kentspublicdomain — https://freesound.org/s/344682/
+- m_groan: “Pain part 3: groan, torture, suffering, despair, man, male” by kentspublicdomain — https://freesound.org/s/344680/
+- m_groan: “Man pain moans” by Lord_Bennelengtone — https://freesound.org/s/867172/
+- m_groan: “MoanM.ogg” by egomassive — https://freesound.org/s/536798/
+- m_groan: “groan.mp3” by Kneeling — https://freesound.org/s/473525/
+- m_groan: “Hombre_Retorciéndose_s.wav” by Samusasi — https://freesound.org/s/364453/
+- m_sob: “Man sobbing, crying, or whimpering.mp3” by SnowFightStudios — https://freesound.org/s/643669/
+- m_sob: “R21-33-Man Sobs.wav” by craigsmith — https://freesound.org/s/481763/
+- m_sob: “sobbing_crying_male” by takareads — https://freesound.org/s/852987/
+- m_sob: “Crying man 2” by Ranner — https://freesound.org/s/494746/
+- m_sob: “44-HombreLlorando.wav” by ScarHand4200 — https://freesound.org/s/443791/
+- m_gasp: “Man gasp of breath” by ckvoiceover — https://freesound.org/s/401333/
+- m_gasp: “Man Gasping” by ranman22 — https://freesound.org/s/677888/
+- m_gasp: “Male Gasp 4.wav” by jawbutch — https://freesound.org/s/344415/
+- m_gasp: “Male Gasp 3.wav” by jawbutch — https://freesound.org/s/344416/
+- m_gasp: “Male Gasp 2.wav” by jawbutch — https://freesound.org/s/344417/
+- m_gasp: “Male Gasp 1.wav” by jawbutch — https://freesound.org/s/344407/
+- m_gasp: “Whimper_Gasp_1_Male” by Drkvixn91 — https://freesound.org/s/318077/
+- m_breath: “Male_Breath_Fast_Loop_Stereo.wav” by Nox_Sound — https://freesound.org/s/554907/
+- m_breath: “Shaky_Breaths.wav” by drewsimko — https://freesound.org/s/682884/
+- m_cough: “Man Coughing” by ckvoiceover — https://freesound.org/s/401334/
+- m_cough: “Man Coughing Sick Cough” by deleted_user_7146007 — https://freesound.org/s/383781/
+- m_cough: “Strong Double Cough” by qubodup — https://freesound.org/s/743360/
+- m_cough: “CoughM.ogg” by egomassive — https://freesound.org/s/536778/
+- m_cough: “cough-male.wav” by klangfabrik — https://freesound.org/s/692020/
+- m_cough: “Wet Cough” by unfa — https://freesound.org/s/171396/
+- m_choke: “Male Choking_1” by Drkvixn91 — https://freesound.org/s/318080/
+- m_choke: “Guy choking” by pfranzen — https://freesound.org/s/194720/
+- m_choke: “Gurgling-Choking” by JadeW40 — https://freesound.org/s/826999/
+- m_choke: “Choking-.mp3” by 1Josh173 — https://freesound.org/s/652439/
+- m_death: “Male Death Sound” by Blankened — https://freesound.org/s/554443/
+- m_death: “The Last gasp before death” by randbsoundbites — https://freesound.org/s/798649/
+- m_death: “Death Rattle.wav” by GentlemanWalrus — https://freesound.org/s/516766/
+- m_death: “DyingBreaths_Male” by BaggoNotes — https://freesound.org/s/718904/
+- m_death: “Various Man Dying Grunts.mp3” by SnowFightStudios — https://freesound.org/s/643671/
+- m_death: “Man Dying” by Under7dude — https://freesound.org/s/163442/
+- m_death: “Male_Death_04” by Artmasterrich — https://freesound.org/s/345456/
+- m_death: “Male Death 4” by scorpion67890 — https://freesound.org/s/396801/
+- f_scream: “Woman Screaming.wav” by JalynCatbtg — https://freesound.org/s/618193/
+- f_scream: “Woman Scream” by NachtmahrTV — https://freesound.org/s/618112/
+- f_scream: “Woman Scream 1” by courtneyeck — https://freesound.org/s/673423/
+- f_scream: “Woman Scream” by courtneyeck — https://freesound.org/s/673306/
+- f_scream: “Woman Screaming” by DanJFilms — https://freesound.org/s/845164/
+- f_scream: “WomanScream.wav” by Archeos — https://freesound.org/s/261419/
+- f_scream: “Girl Screaming” by Sarahpetsee — https://freesound.org/s/405597/
+- f_scream: “Girl_Scream_Short.wav” by tcrocker68 — https://freesound.org/s/235590/
+- f_scream: “short scream.wav” by Reitanna — https://freesound.org/s/241573/
+- f_scream: “burstscream.mp3” by doctorsex — https://freesound.org/s/699909/
+- f_scream: “Female Scream” by IENBA — https://freesound.org/s/850699/
+- f_scream: “Horror shrieks woman” by AderuMoro — https://freesound.org/s/320740/
+- f_grunt: “female-hurt-2.wav” by birdOfTheNorth — https://freesound.org/s/577969/
+- f_grunt: “female_hurt.wav” by thatbennyguy — https://freesound.org/s/203976/
+- f_grunt: “Woman getting pain” by Guinamun — https://freesound.org/s/796094/
+- f_grunt: “Girl Taking Damage” by mvVoiceActing — https://freesound.org/s/218190/
+- f_grunt: “Zisa, Pain, Shout Short, Impact_6.wav” by hisoul — https://freesound.org/s/520275/
+- f_grunt: “EffortNoise.wav” by Keskaowl — https://freesound.org/s/507730/
+- f_groan: “Moaning And Groaning.m4a” by JalynCatbtg — https://freesound.org/s/592988/
+- f_groan: “Zisa, Pain to Death, Groan Long, Whisper, Hoarse, Bizarre_1.wav” by hisoul — https://freesound.org/s/520274/
+- f_groan: “moan.wav” by Lovecraft_Xavier — https://freesound.org/s/660305/
+- f_groan: “Woman moaning.wav” by Vidrik — https://freesound.org/s/384214/
+- f_sob: “Woman Crying.wav” by purplereptar — https://freesound.org/s/449439/
+- f_sob: “R15-44-Woman Crying Angrily.wav” by craigsmith — https://freesound.org/s/482807/
+- f_sob: “long whimper.wav” by Reitanna — https://freesound.org/s/241531/
+- f_sob: “women cry.wav” by LittleFinny — https://freesound.org/s/238250/
+- f_gasp: “female_gasp.wav” by slamaxu — https://freesound.org/s/509883/
+- f_gasp: “Woman Gasping” by Soundjougi — https://freesound.org/s/826714/
+- f_gasp: “big gasp.wav” by Reitanna — https://freesound.org/s/343878/
+- f_gasp: “close call gasp.wav” by Reitanna — https://freesound.org/s/253773/
+- f_gasp: “Whimper_Gasp_1_Female” by Drkvixn91 — https://freesound.org/s/318078/
+- f_gasp: “Gasp.mp3” by laft2k — https://freesound.org/s/437667/
+- f_breath: “Woman breathing heavily - scared panic or sexual context 01” by khenshom — https://freesound.org/s/534473/
+- f_breath: “Female Heavy Breathing - In Pain.wav” by Vanalosswen — https://freesound.org/s/572452/
+- f_breath: “woman heavily breathing in pain” by Barboo — https://freesound.org/s/845822/
+- f_breath: “heavy_breathing_female” by perspektywa_tn — https://freesound.org/s/844097/
+- f_cough: “woman cough.wav” by bowlingballout — https://freesound.org/s/87412/
+- f_cough: “Dry cough - woman” by Valerie-Vivegnis — https://freesound.org/s/758007/
+- f_cough: “real choking cough2.wav” by Reitanna — https://freesound.org/s/252241/
+- f_cough: “real choking cough.wav” by Reitanna — https://freesound.org/s/252242/
+- f_cough: “Woman coughing” by MakerStrong — https://freesound.org/s/734948/
+- f_death: “WomansFinalGasps” by Soundjougi — https://freesound.org/s/826716/
+- hit: “VisceralBulletImpacts.wav” by u1769092 — https://freesound.org/s/423301/
+- hit: “Headshot.wav” by Pablobd — https://freesound.org/s/511194/
+- hit: “Gore Impact - "LOT OF HEART"” by magnuswaker — https://freesound.org/s/641046/
+- hit: “Gushing Flesh” by magnuswaker — https://freesound.org/s/563315/
+- hit: “body_hit.wav” by insanity54 — https://freesound.org/s/276600/
+- squish: “gore_blood_flesh_gurgle.wav” by EricsSoundschmiede — https://freesound.org/s/454622/
+- squish: “Chicken Meat Slime” by qubodup — https://freesound.org/s/211605/
+- squish: “juicey blood.wav” by nicktermer — https://freesound.org/s/259541/
+- squish: “swing_blood_splatter.mp3” by minian89 — https://freesound.org/s/195952/
+- squish: “Splattt.mp3” by SlykMrByches — https://freesound.org/s/55234/
+- squish: “Splatter - body falling apart.wav” by Aegersum — https://freesound.org/s/344904/
+- squish: “wet squish 1” by 45t — https://freesound.org/s/546086/
+- splat: “death_blood_splatter.mp3” by minian89 — https://freesound.org/s/195954/
+- splat: “bloodspit.wav” by TheSoundBandit — https://freesound.org/s/568594/
+- splat: “Splat sound effects” by exorsten — https://freesound.org/s/613840/
+- bone: “Bone Breaks (celery snaps)” by ericnorcross81 — https://freesound.org/s/574752/
+- bone: “Small Bones Breaking.wav” by ProductionNow — https://freesound.org/s/234235/
+- bone: “Bone Snap/Break” by Ryanz-Official — https://freesound.org/s/641074/
+- bone: “BoneSnaping.mp3” by samueleunimancer — https://freesound.org/s/578874/
+- bone: “Bone Breaking” by wackoME — https://freesound.org/s/413430/
+- bone: “Bone Crack” by cb9382 — https://freesound.org/s/872378/
+- bone: “Bones Breaking 1” by Gammelsmurfen778 — https://freesound.org/s/474001/
+- rip: “rip_tear FLESH!.wav” by aust_paul — https://freesound.org/s/30931/
+- rip: “Gut Rip (Unbladed)” by magnuswaker — https://freesound.org/s/530919/
+- rip: “Tear/Skin Gore” by Err0rC0de — https://freesound.org/s/704771/
+- rip: “Tearing Sinews, Breaking Bones” by qubodup — https://freesound.org/s/211621/
+- stab: “Large Swede Stab with Whoosh.wav” by minituffy — https://freesound.org/s/385966/
+- stab: “27_Puñaladas.wav” by JoseAgudelo — https://freesound.org/s/472502/
+- squirt: “Blood squirting” by TyrantTim — https://freesound.org/s/800865/
+- squirt: “Water Squirt” by qubodup — https://freesound.org/s/737235/
+- squirt: “Short Water Squish” by qubodup — https://freesound.org/s/737232/
+- drip: “Water Drip Free” by AardsReal — https://freesound.org/s/842164/
+- drip: “Single drip - dripping” by Mega-X-stream — https://freesound.org/s/546279/
+- drip: “Water_drop_9.wav” by deleted_user_2104797 — https://freesound.org/s/166325/
+- drip: “Drop - Water” by mattfinarelli — https://freesound.org/s/533146/
+- drip: “Slow Single Water Drop Splash” by qubodup — https://freesound.org/s/792932/
+- pour: “Spilling Water On The Floor” by altfuture — https://freesound.org/s/174637/
+- fall: “Body - Fall, heavy dangerous” by Vrymaa — https://freesound.org/s/734629/
+- fall: “BODY FALL - V HVY - DIRT” by leonelmail — https://freesound.org/s/504626/
+- fall: “Falling body hits the floor” by courtneyeck — https://freesound.org/s/673424/
+- fall: “Body falls.wav” by wormletter — https://freesound.org/s/568799/
+- fall: “Power Kick, Body Impact, 7x” by Kinoton — https://freesound.org/s/586841/
+- fall: “Thud / Falling on wooden floor / Snapping, breaking neck” by Breviceps — https://freesound.org/s/447922/
+- heart: “heartbeat.wav” by Reitanna — https://freesound.org/s/323714/
+- step: “01-14 Footsteps, Tile, Male Barefoot, Scuffs.wav” by SpliceSound — https://freesound.org/s/197404/
+- step: “Footsteps, barefoot on wet tile.wav” by SpliceSound — https://freesound.org/s/338106/
+- gurgle: “Gargle Then Spit.wav” by brlproductions — https://freesound.org/s/171336/
+- gurgle: “gargle.flac” by Streety — https://freesound.org/s/31148/
+- gurgle: “Water Bubbling or Gargling” by Jofae — https://freesound.org/s/363150/
+- gurgle: “gargling water.wav” by Kiyoshiakira — https://freesound.org/s/436764/

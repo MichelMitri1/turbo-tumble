@@ -4,6 +4,8 @@ import { COURT } from '../sim/court';
 import type { Frame } from '../sim/snapshot';
 import type { Racket } from '../sim/rackets';
 import { CourtView, type CourtTheme } from './court';
+import { ARM, bodyToWorld } from '../sim/arm';
+import { Ball, type BallEvent } from '../sim/ball';
 import { PlayerView, type Look } from './players';
 
 /**
@@ -37,6 +39,17 @@ export class MatchView {
   private shake = 0;
   /** Over-the-shoulder camera (motion play: you need to see your racket). */
   close = false;
+  /** First person: the player whose eyes we look through (−1 = none), and where your head points. */
+  private fp = -1;
+  private headYaw = 0;
+  /** First person jumped (a new point): the game shows a quick fade. Read and cleared by the game. */
+  cut = false;
+  private headPitch = (-9 * Math.PI) / 180;
+  /** Where the ball will bounce on our side (a ring on the floor), refreshed every other frame. */
+  private readonly bounce: THREE.Mesh;
+  private bounceTick = 0;
+  private readonly probe = new Ball();
+  private readonly probeEv: BallEvent[] = [];
   /** Live racket trails (motion play), per player. */
   private readonly trails = new Map<number, { pts: Array<[THREE.Vector3, THREE.Vector3]>; mesh: THREE.Mesh }>();
 
@@ -60,6 +73,11 @@ export class MatchView {
     this.scene.add(this.shadow);
     this.trail = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#f3ff8a', transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }));
     this.scene.add(this.trail);
+    this.bounce = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.22, 32), new THREE.MeshBasicMaterial({ color: '#e7f53a', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
+    this.bounce.rotation.x = -Math.PI / 2;
+    this.bounce.visible = false;
+    this.scene.add(this.bounce);
+    this.probe.rand = () => 0.5;
   }
 
   private skyTexture([top, bottom]: [string, string]): THREE.CanvasTexture {
@@ -79,9 +97,19 @@ export class MatchView {
 
   setAspect(aspect: number): void {
     this.camera.aspect = aspect;
-    // Narrow screens (phones held upright) need a wider view to fit the court.
-    this.camera.fov = aspect < 1 ? 70 : 52;
+    this.aspect = aspect;
+    // Narrow screens (phones held upright) need a wider view to fit the court; first person is wide.
+    this.camera.fov = this.fp >= 0 ? (aspect < 1 ? 90 : 74) : aspect < 1 ? 70 : 52;
+    this.camera.near = this.fp >= 0 ? 0.03 : 0.3;
     this.camera.updateProjectionMatrix();
+  }
+  private aspect = 16 / 9;
+
+  /** Look through player `i`'s eyes (first person), or −1 for the normal camera. */
+  setFirstPerson(i: number): void {
+    this.players.forEach((p, k) => (p.firstPerson = k === i));
+    this.fp = i;
+    this.setAspect(this.aspect);
   }
 
   /** A bounce / wall hit: a fading ring where it happened. */
@@ -141,6 +169,11 @@ export class MatchView {
       }
     }
     this.court.update(dt);
+    this.bounceMark(f);
+    if (this.fp >= 0 && f.players[this.fp]) {
+      this.firstPersonCam(f, dt);
+      return;
+    }
     // Camera: behind our end, raised, shading towards the action across and down the court — or, in
     // motion play, low over your shoulder so you can see your racket move.
     const s = this.side === 0 ? -1 : 1;
@@ -168,6 +201,96 @@ export class MatchView {
     }
     this.camPos.set(0, 5.4, s * (COURT.halfL + 5.2));
     this.camLook.set(0, 0.6, -s * 1.5);
+  }
+
+  /** First person: your eyes, gliding with you (no jolts as you start and stop), looking at the net. */
+  private firstPersonCam(f: Frame, dt: number): void {
+    const p = f.players[this.fp]!;
+    const eye = new THREE.Vector3(...bodyToWorld(p.facing, [ARM.eye.r, ARM.eye.u, ARM.eye.f], [p.x, p.y, p.z]));
+    const k = Math.min(1, dt * 14);
+    if (this.camPos.distanceTo(eye) > 3) {
+      // A new point puts you somewhere else: a cut (the game fades it), not a lurch.
+      this.camPos.copy(eye);
+      this.cut = true;
+    } else this.camPos.lerp(eye, k);
+    const fwd = new THREE.Vector3(Math.sin(p.facing), 0, Math.cos(p.facing));
+    const left = new THREE.Vector3(Math.cos(p.facing), 0, -Math.sin(p.facing));
+    // Your head watches the ball like you would: a glance while it's away, really following it as it
+    // comes back — up into a lob, down onto a drop — within what a neck can do (only the view turns;
+    // your arm stays 1:1 with your body).
+    const ball = new THREE.Vector3(...f.ball);
+    const toBall = ball.clone().sub(this.camPos);
+    const incoming = new THREE.Vector3(...f.ballVel).dot(fwd) < -0.5;
+    const inPlay = !f.ballOut && (f.phase === 'rally' || f.phase === 'serve' || f.phase === 'toss');
+    // A low ball behind you (off the back glass, bouncing): turn round and watch it. A high one (a lob
+    // to smash): look up, not round.
+    const ours = (ball.z < 0 ? 0 : 1) === this.side;
+    const lookBack = inPlay && ours && toBall.dot(fwd) < 0.2 && ball.y < 1.7;
+    const w = !inPlay ? 0 : lookBack ? 0.92 : incoming ? 0.85 : 0.4;
+    // The ball's bearing, unwrapped next to where the head already points (no whip round when it
+    // passes straight behind you).
+    let raw = Math.atan2(toBall.dot(left), toBall.dot(fwd));
+    while (raw - this.headYaw > Math.PI) raw -= Math.PI * 2;
+    while (raw - this.headYaw < -Math.PI) raw += Math.PI * 2;
+    const lim = lookBack ? 2.75 : 1.35;
+    // A still view (your racket stays 1:1 with your hand on screen): the ball moves freely inside a
+    // central zone; the head only turns to keep it from leaving the picture — fully for a ball behind
+    // you, and up into a lob.
+    const dz = lookBack ? 0 : 0.5;
+    const soft = (x: number, m: number) => Math.sign(x) * Math.max(0, Math.abs(x) - m);
+    let yaw = Math.max(-lim, Math.min(lim, soft(raw, dz) * (lookBack ? w : 1)));
+    let pitch = Math.atan2(toBall.y, Math.hypot(toBall.dot(left), toBall.dot(fwd)));
+    const rest = (-9 * Math.PI) / 180;
+    pitch = inPlay ? rest + soft(pitch - rest, lookBack ? 0.15 : 0.32) : rest;
+    if (!inPlay) yaw = 0;
+    pitch = Math.max(-0.95, Math.min(1.3, pitch));
+    // Smoothly (a head turns fast, but not instantly).
+    const kh = Math.min(1, dt * 7);
+    this.headYaw += (yaw - this.headYaw) * kh;
+    this.headPitch += (pitch - this.headPitch) * kh;
+    const dir = fwd
+      .clone()
+      .multiplyScalar(Math.cos(this.headYaw))
+      .addScaledVector(left, Math.sin(this.headYaw))
+      .multiplyScalar(Math.cos(this.headPitch));
+    dir.y = Math.sin(this.headPitch);
+    this.camLook.copy(this.camPos).addScaledVector(dir, 10);
+    this.camera.position.copy(this.camPos);
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt * 2.5);
+      this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.05;
+      this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.05;
+    }
+    this.camera.lookAt(this.camLook);
+  }
+
+  /** Where the ball will land on our side next — a ring, so you can judge depth (camera play). */
+  private bounceMark(f: Frame): void {
+    if (!(this.close || this.fp >= 0)) {
+      this.bounce.visible = false;
+      return;
+    }
+    if (++this.bounceTick % 2) return;
+    const towardUs = (this.side === 0 ? -1 : 1) * f.ballVel[2] > 0.5;
+    if (f.phase !== 'rally' || !towardUs || f.ballOut) {
+      this.bounce.visible = false;
+      return;
+    }
+    const b = this.probe;
+    b.set({ pos: [...f.ball], vel: [...f.ballVel], spin: [0, 0, 0] });
+    for (let i = 0; i < 300; i++) {
+      this.probeEv.length = 0;
+      b.step(1 / 120, this.probeEv);
+      const fl = this.probeEv.find((e) => e.k === 'floor');
+      if (fl && fl.k === 'floor') {
+        const ours = (fl.z < 0 ? 0 : 1) === this.side;
+        this.bounce.visible = ours;
+        if (ours) this.bounce.position.set(fl.x, 0.015, fl.z);
+        return;
+      }
+      if (b.out) break;
+    }
+    this.bounce.visible = false;
   }
 
   /** A live racket leaves a fading ribbon (head → tip) so you can see exactly how you moved it. */

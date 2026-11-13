@@ -1,3 +1,6 @@
+import { buildWeather } from './Weather';
+import { buildLaunchers } from './builders/LauncherBuilder';
+import { buildInteriors } from './builders/InteriorBuilder';
 import { Group, type Object3D } from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { TrackDefinition } from '@shared/types/track';
@@ -111,6 +114,8 @@ export async function loadTrack(def: TrackDefinition, deps: TrackLoadDeps, onPro
   buildMovers(ctx);
   buildJumps(ctx);
   buildStreams(ctx);
+  buildLaunchers(ctx);
+  buildInteriors(ctx);
   buildShortcutTrails(ctx);
   if (def.space && def.theme !== 'sky') buildPlanets(ctx);
   if (def.terrain.waterLevel !== null) {
@@ -144,6 +149,7 @@ export async function loadTrack(def: TrackDefinition, deps: TrackLoadDeps, onPro
   onProgress(0.9, 'Planting trees');
   await nextFrame();
   buildDecor(ctx);
+  buildWeather(ctx);
 
   onProgress(1, 'Ready');
   return new TrackRuntime(def, path, terrain, root, ctx.updatables, terrainCollider);

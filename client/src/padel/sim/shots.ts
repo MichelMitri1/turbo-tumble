@@ -91,19 +91,23 @@ export interface Launch {
  * Low shots: fixed speed, search the elevation (net clearance kept); lobs: fixed high elevation,
  * search the speed; then one correction of the heading for any sideways drift.
  */
-export function solveShot(from: [number, number, number], team: 0 | 1, kind: ShotKind, target: [number, number], power: number): Launch {
+/**
+ * `spin` (optional, −1 … 1) is the player's own: + brushes up (topspin), − slices under (backspin);
+ * the solver flies the real spin, so a slice stays low and skids, topspin dips.
+ */
+export function solveShot(from: [number, number, number], team: 0 | 1, kind: ShotKind, target: [number, number], power: number, spin = 0): Launch {
   // Too soft to get there (a chiquita from the back): add pace until it clears the net and carries.
-  let L = solveOnce(from, team, kind, target, power, 1);
+  let L = solveOnce(from, team, kind, target, power, 1, spin);
   for (let boost = 1.15; boost < 2.6; boost *= 1.15) {
     const r = fly(from[0], from[1], from[2], L.vel[0], L.vel[1], L.vel[2], L.spin[0], L.spin[1], L.spin[2]);
     const dir = sideSign((1 - team) as 0 | 1);
     if (r.clear >= 0 && (r.z - target[1]) * dir > -1.2) break;
-    L = solveOnce(from, team, kind, target, power, boost);
+    L = solveOnce(from, team, kind, target, power, boost, spin);
   }
   return L;
 }
 
-function solveOnce(from: [number, number, number], team: 0 | 1, kind: ShotKind, target: [number, number], power: number, pace: number): Launch {
+function solveOnce(from: [number, number, number], team: 0 | 1, kind: ShotKind, target: [number, number], power: number, pace: number, spin = 0): Launch {
   const S = SHOT[kind];
   const [px, py, pz] = from;
   let [tx, tz] = target;
@@ -118,7 +122,9 @@ function solveOnce(from: [number, number, number], team: 0 | 1, kind: ShotKind, 
   const spinOf = (h: number): [number, number, number] => {
     // Topspin axis = up × d (d = horizontal direction of travel); sidespin about y.
     const dx = Math.sin(h), dz = Math.cos(h);
-    return [dz * S.top, S.side * Math.sign(-dx || 1), -dx * S.top];
+    const sp = Math.max(-1, Math.min(1, spin));
+    const top = sp >= 0 ? S.top + sp * 80 : S.top + sp * (S.top + 100);
+    return [dz * top, S.side * Math.sign(-dx || 1), -dx * top];
   };
   const launch = (h: number, sp: number, el: number) => {
     const c = Math.cos(el);

@@ -36,6 +36,7 @@ export class Brain {
   private readonly swung = new Set<number>();
   /** Per team: who's taking the ball (kept unless the other gets clearly better). */
   private readonly takerOf: [number, number] = [-1, -1];
+  private readonly lastTaker: [number, number] = [-1, -1];
 
   constructor(private readonly m: MatchSim) {}
 
@@ -52,7 +53,9 @@ export class Brain {
    *  closer, on whichever hand holds it. */
   private sideOf(i: number): number {
     const a = this.m.players[i]!.arm;
-    return a ? (a.side === 2 ? -0.5 : 0.5) : SIDE;
+    // First person (a real arm's reach, and the ball wants to come where you can see it): closer in.
+    const d = a?.len ? 0.38 : 0.5;
+    return a ? (a.side === 2 ? -d : d) : SIDE;
   }
   contactFor(i: number): Plan | null {
     return this.plans.get(i) ?? null;
@@ -116,8 +119,10 @@ export class Brain {
       for (const i of idx) {
         const c = this.bestContact(i);
         if (!c) continue;
-        // Whoever has it already keeps it unless the partner is clearly better placed; the zone breaks ties.
-        const bias = (i === this.takerOf[team] ? 0.3 : 0) + (this.inZone(i, c.x) ? 0.15 : 0);
+        // Whoever has it already keeps it unless the partner is clearly better placed; the zone breaks
+        // ties. A human gets first call on anything in their half (it's their game; the bot covers).
+        const human = m.players[i]!.def.human;
+        const bias = (i === this.takerOf[team] ? 0.3 : 0) + (this.inZone(i, c.x) ? (human ? 0.45 : 0.15) : 0);
         if (!best || c.cost - bias < best.cost) {
           best = { ...c, cost: c.cost - bias };
           taker = i;
@@ -132,8 +137,14 @@ export class Brain {
         // Stand so the ball comes through the forehand (backhand if the wall is in the way).
         let fx = best.x - rightX(team) * this.sideOf(i);
         if (Math.abs(fx) > COURT.halfW - 0.35) fx = best.x + rightX(team) * this.sideOf(i);
-        p.target[0] = fx;
-        p.target[1] = best.z + s * 0.15;
+        // A live (camera / phone) player: the ball should come through a little in front of you, and
+        // small re-plans don't move you (no shuffling while you're lining up the swing).
+        const tz = best.z + s * (p.arm ? 0.35 : 0.15);
+        if (!p.arm || Math.hypot(fx - p.target[0], tz - p.target[1]) > 0.3 || i !== this.lastTaker[team]) {
+          p.target[0] = fx;
+          p.target[1] = tz;
+        }
+        this.lastTaker[team] = i;
         // Bots swing as it arrives (or straight away if it's about to come through them first).
         if (!p.def.human && !this.swung.has(i) && this.reflex(i, out)) continue;
         if (!p.def.human && !this.swung.has(i)) {
@@ -147,6 +158,7 @@ export class Brain {
         }
       } else {
         this.plans.delete(i);
+        if (this.lastTaker[team] === i) this.lastTaker[team] = -1;
         this.formation(i, team);
         // A ball coming right at a bot that isn't taking it: a reflex volley rather than wearing it.
         if (!p.def.human && !this.swung.has(i) && incoming) this.reflex(i, out);
@@ -200,11 +212,15 @@ export class Brain {
       let fx = smp.x - rightX(team) * this.sideOf(i);
       if (Math.abs(fx) > COURT.halfW - 0.35) fx = smp.x + rightX(team) * this.sideOf(i);
       const d = Math.hypot(fx - p.pos[0], smp.z - p.pos[1]);
-      if (react + d / speed > smp.t + 0.04) continue;
+      // A live player should be there and settled before the ball (you swing from standing).
+      const live = !!p.arm;
+      if (react + d / speed + (live ? 0.15 : 0) > smp.t + 0.04) continue;
       // Prefer waist height after the bounce from the back; up at the net take it early (volley / smash).
       // Don't dig it out of the turf from the back: let it rise (or come off the glass).
       const comfy = smp.y >= 0.55 && smp.y <= 1.45 ? 0 : smp.y > 1.85 ? (back ? 0.35 : 0.05) : smp.y < 0.4 ? (back ? 0.9 : 0.4) : 0.25;
-      const cost = smp.t + comfy * 0.6 + (bounces === 0 && back ? 0.2 : 0);
+      // Live players: comfort matters more, and a ball you get a good look at (time to see it coming)
+      // beats a snap volley.
+      const cost = live ? smp.t * 0.6 + comfy * 1.2 + Math.max(0, 0.5 - smp.t) * 1.5 + (smp.y > 1.75 && smp.y < 2.3 ? 0.25 : 0) : smp.t + comfy * 0.6 + (bounces === 0 && back ? 0.2 : 0);
       if (!best || cost < best.cost) best = { x: smp.x, y: smp.y, z: smp.z, at: m.time + smp.t, cost };
     }
     return best;

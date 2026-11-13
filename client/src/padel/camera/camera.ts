@@ -115,8 +115,10 @@ export class CameraInput {
     this.accuracy = accuracy;
     this.hands = hands;
     this.error = '';
+    // Auto = the fast model: at 60 fps it's smoother than the precise one at 30, and the filters
+    // make up the accuracy.
     if (accuracy !== 'auto') this.model = accuracy;
-    else if (changed) this.model = 'precise';
+    else if (changed) this.model = 'fast';
     if (!this.stream) {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser has no camera access (it needs https or localhost).');
       // 60 fps if the camera can: fast swings blur less and the lag halves.
@@ -242,8 +244,8 @@ export class CameraInput {
       this.frames = 0;
       this.fpsT = now;
     }
-    // Auto: the precise model unless this machine can't keep up with it.
-    if (this.accuracy === 'auto' && this.model === 'precise' && this.results > 90 && this.ms > 26) {
+    // The precise model on a machine that can't keep up: fall back to fast (laggy is worse than rough).
+    if (this.model === 'precise' && this.results > 90 && this.ms > 30) {
       this.model = 'fast';
       void this.configure();
     }

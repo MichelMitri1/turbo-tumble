@@ -1,0 +1,84 @@
+- generic [active] [ref=f1e1]:
+  - generic:
+    - generic:
+      - generic:
+        - generic: "1"
+        - generic: ✋
+        - generic: Grabber
+      - generic:
+        - generic: "2"
+        - generic: 🔫
+        - generic: 9 mm Pistol
+      - generic:
+        - generic: "3"
+        - generic: 💥
+        - generic: .50 Magnum
+      - generic:
+        - generic: "4"
+        - generic: 🧨
+        - generic: Pump Shotgun
+      - generic:
+        - generic: "5"
+        - generic: ⚔️
+        - generic: 7.62 Rifle
+      - generic:
+        - generic: "6"
+        - generic: 🎯
+        - generic: .308 Marksman
+      - generic:
+        - generic: "7"
+        - generic: 🔪
+        - generic: Knife
+      - generic:
+        - generic: "8"
+        - generic: 💣
+        - generic: Grenade
+      - generic:
+        - generic: "9"
+        - generic: 💉
+        - generic: Med Kit
+      - generic:
+        - generic: "0"
+        - generic: 🧍
+        - generic: Spawner
+    - generic: .50 Magnum · Hollow point
+    - generic: 7 / ∞
+    - generic:
+      - generic:
+        - generic: Dale
+        - generic: HEALTHY
+      - generic:
+        - generic:
+          - generic: Heart rate
+          - generic: 90 bpm
+        - generic:
+          - generic: Blood pressure
+          - generic: 126/78
+        - generic:
+          - generic: SpO₂
+          - generic: 98 %
+        - generic:
+          - generic: Blood loss
+          - generic: 0 ml (0 %)
+        - generic:
+          - generic: Bleeding
+          - generic: none
+        - generic:
+          - generic: Consciousness
+          - generic: 100 %
+        - generic:
+          - generic: Pain
+          - generic: 0 %
+        - generic:
+          - generic: Mood
+          - generic: Afraid · surrendering
+      - generic:
+        - generic:
+          - generic: OK
+          - generic: Hurt
+          - generic: Severe
+          - generic: Missing
+    - generic: 1 subject
+    - generic: "WASD move · Shift run · Space jump · V fly1–0 / wheel: tools · LMB use · RMB aim / alt · R reload · B bullet typeT slow-mo · F freeze time · N add person · Shift+N reset · G next subject · X clean upZ x-ray · K knock out · Del remove aimed subject · Tab monitor · H hide help · Esc menu"
+  - link "← Arcade" [ref=f1e4] [cursor=pointer]:
+    - /url: /

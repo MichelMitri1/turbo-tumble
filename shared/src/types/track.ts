@@ -294,4 +294,48 @@ export interface TrackDefinition {
   coins: CoinRowDefinition[];
   hazards: HazardDefinition[];
   shortcuts: ShortcutDefinition[];
+  /** How this place drives (default 1 each): gravity, road grip, top speed. */
+  physics?: TrackPhysics;
+  /** Weather / atmosphere particles round the camera, and storm lightning. */
+  weather?: WeatherKind;
+  lightning?: boolean;
+  /** Cannons, lifts, geysers…: they catch a kart and carry it along the road (over a gap) on an arc. */
+  launchers?: LauncherDefinition[];
+  /** Stretches with their own gravity (levitation fields). */
+  zones?: ZoneDefinition[];
+  /** Indoor stretches (walls, ceiling, furniture). */
+  rooms?: RoomDefinition[];
 }
+
+export type LauncherKind = 'cannon' | 'lift' | 'geyser' | 'rocket' | 'beam' | 'airlock' | 'skilift' | 'elevator' | 'spring';
+export interface LauncherDefinition {
+  /** Lap distance where karts are caught, and how far along the road they're carried. */
+  distance: number;
+  length: number;
+  /** Extra height over the road at mid-flight (m). */
+  apex: number;
+  /** Carry speed along the road (m/s). */
+  speed: number;
+  kind: LauncherKind;
+}
+
+export interface ZoneDefinition {
+  distance: number;
+  length: number;
+  gravity: number;
+}
+
+export type RoomStyle = 'hall' | 'library' | 'ballroom' | 'gallery' | 'conservatory' | 'playroom' | 'bedroom' | 'clockwork' | 'station' | 'mine';
+export interface RoomDefinition {
+  distance: number;
+  length: number;
+  style: RoomStyle;
+}
+
+export interface TrackPhysics {
+  gravity?: number;
+  grip?: number;
+  speed?: number;
+}
+
+export type WeatherKind = 'petals' | 'pollen' | 'dust' | 'fireflies' | 'sand' | 'leaves' | 'rain' | 'mist' | 'wisps' | 'sprinkles' | 'spores' | 'snow' | 'ash' | 'storm' | 'bubbles' | 'ice' | 'stardust' | 'embers' | 'motes' | 'confetti';

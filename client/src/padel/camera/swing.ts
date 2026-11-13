@@ -1,4 +1,5 @@
 import type { Stroke } from '../sim/match';
+import type { LiveArm, V3 } from '../sim/arm';
 
 /**
  * A real swing → a stroke. Fed one pose per camera frame (MediaPipe's metric "world" landmarks,
@@ -152,5 +153,61 @@ export class SwingDetector {
     this.prev = [null, null];
     this.stroke = null;
     this.speed = 0;
+  }
+}
+
+/**
+ * A live swing, read like a racket would play it, at its fastest moment (≈ the hit):
+ *   direction  mostly where the face points (that's where a ball leaves a racket), some of the path
+ *   spin       brushing up with a square or closed face = topspin; high to low, face open = slice
+ *   lob        an open face lifting it
+ *   power      the racket head's speed
+ */
+export function readStroke(v: V3, peak: number, n0: V3): Stroke {
+  const n: V3 = n0[2] < 0 ? [-n0[0], -n0[1], -n0[2]] : n0; // the side of the face towards the net
+  const loft = Math.asin(Math.max(-1, Math.min(1, n[1]))); // + = open
+  const path = Math.asin(Math.max(-1, Math.min(1, v[1] / Math.max(1e-3, peak)))); // + = upwards
+  const faceAng = Math.atan2(n[0], Math.max(0.2, n[2]));
+  const pathAng = Math.atan2(v[0], Math.max(0.35 * Math.hypot(v[0], v[2]), v[2]));
+  const ang = faceAng * 0.65 + pathAng * 0.35;
+  const a = Math.max(-1, Math.min(1, ang / ((40 * Math.PI) / 180))) * ((40 * Math.PI) / 180);
+  const spin = Math.max(-1, Math.min(1, (path - loft * 0.8) * 1.6));
+  // Lob: the face open (15°+) and the swing rising (11°+) — or a swing going steeply up.
+  const lob = (loft > 0.26 && path > 0.2) || path > 0.95;
+  // Power: a relaxed swing is mid-range; only a real whip of the racket head is full power.
+  return { dx: Math.sin(a), dy: -Math.cos(a), power: Math.max(0.08, Math.min(1, (peak - 3) / 15)), lob, spin, face: true, hold: CAMERA_HOLD };
+}
+
+/**
+ * Wii-style hitting from a live racket: a burst of racket-head speed towards the net is a stroke,
+ * read at its fastest moment (see readStroke). A take-back — the racket going back, rising or not —
+ * never is.
+ */
+export class LiveSwing {
+  private s: { peak: number; v: V3; n: V3; t0: number } | null = null;
+  private cool = 0;
+  feed(arm: LiveArm | null, now: number): Stroke | null {
+    if (!arm) {
+      this.s = null;
+      return null;
+    }
+    const v = arm.vel;
+    const sp = Math.hypot(v[0], v[1], v[2]);
+    const s = this.s;
+    if (!s) {
+      if (sp < 3.4 || now < this.cool) return null;
+      if (v[2] < 0.2 * sp) return null;
+      this.s = { peak: sp, v: [...v], n: [...arm.normal], t0: now };
+      return null;
+    }
+    if (sp > s.peak) {
+      s.peak = sp;
+      s.v = [...v];
+      s.n = [...arm.normal];
+    }
+    if (sp > s.peak * 0.8 && now - s.t0 < 0.14) return null;
+    this.s = null;
+    this.cool = now + 0.3;
+    return readStroke(s.v, s.peak, s.n);
   }
 }

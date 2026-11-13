@@ -69,6 +69,80 @@ export class KartSimulation {
     this.physics.removeCollider(this.collider);
   }
 
+  /** This place's gravity (the Moon, under the sea…), or the levitation field we're in. */
+  private zoneGravity = 1;
+  private get gravityMul(): number {
+    return (this.track.def.physics?.gravity ?? 1) * this.zoneGravity;
+  }
+
+  /** Lap distance (m from the start line) of where the kart is on the road. */
+  private lapDistance(): number {
+    return this.track.wrapDistance(this.loc.splineDistance - this.track.startDistance);
+  }
+
+  /** Driving into a cannon / lift / geyser mouth: caught, to be carried along its arc. */
+  private catchLauncher(): void {
+    const s = this.state;
+    const list = this.track.def.launchers;
+    if (!list?.length || s.trackIndex < 0) return;
+    const d = this.lapDistance();
+    for (let i = 0; i < list.length; i++) {
+      const l = list[i]!;
+      const into = this.track.wrapDistance(d - l.distance + 4);
+      if (into > 9) continue;
+      const frame = this.track.frameAtSplineDistance(this.track.startDistance + l.distance);
+      if (s.forward.dot(frame.tangent) < 0.2 || Math.abs(this.loc.lateral) > frame.halfWidth + 1) continue;
+      this.endDrift(false);
+      s.launch = i;
+      s.launchT = 0;
+      s.launchLat = clamp(this.loc.lateral, -frame.halfWidth + 1.5, frame.halfWidth - 1.5) * 0.6;
+      s.spinTimer = s.tumbleTimer = 0;
+      this.events.launched = i;
+      return;
+    }
+  }
+
+  /** Riding a launcher: along the road's line from its mouth to its end, on an arc above it. */
+  private ride(dt: number): void {
+    const s = this.state;
+    const l = this.track.def.launchers![s.launch]!;
+    const T = l.length / l.speed;
+    const prev = this.v2.copy(s.position);
+    s.launchT = Math.min(1, s.launchT + dt / T);
+    const u = s.launchT;
+    // Lifts climb early and glide in; cannons and geysers fly a clean arc.
+    const slow = l.kind === 'lift' || l.kind === 'skilift' || l.kind === 'elevator' || l.kind === 'beam';
+    const h = slow ? l.apex * Math.sin(Math.PI * Math.min(1, u * 1.15)) : l.apex * 4 * u * (1 - u);
+    const frame = this.track.frameAtSplineDistance(this.track.startDistance + l.distance + l.length * u);
+    s.position.copy(frame.position).addScaledVector(frame.sample.flatRight, s.launchLat * (1 - u * 0.5)).addScaledVector(WORLD_UP, 1.1 + h);
+    s.velocity.copy(s.position).sub(prev).divideScalar(Math.max(dt, 1e-4));
+    s.forward.copy(frame.tangent).setY(0).normalize();
+    s.up.copy(WORLD_UP);
+    s.grounded = false;
+    s.airTime = 0;
+    s.steer = 0;
+    s.forwardSpeed = l.speed;
+    s.trackIndex = frame.sample.index;
+    this.updateTrackLocation();
+    s.stuckTime = 0;
+    s.offTrackTicks = 0;
+    if (u >= 1) {
+      // Set down running at speed, a little boost to go.
+      s.launch = -1;
+      s.launchT = 0;
+      const out = Math.max(this.stats.maxSpeed * 0.85, Math.min(l.speed, this.stats.maxSpeed + 4));
+      s.velocity.copy(frame.tangent).multiplyScalar(out);
+      s.velocity.y = Math.min(s.velocity.y, -2);
+      s.forwardSpeed = out;
+      s.boostTimer = Math.max(s.boostTimer, 0.6);
+      s.boostPower = Math.max(s.boostPower, 4);
+      s.jumpFlight = true;
+      s.jumpTrick = false;
+      s.jumpCooldown = 0.8;
+      s.safeTrackIndex = s.trackIndex;
+    }
+  }
+
   /** Place the kart at a world position facing `forward`, at rest. */
   placeAt(position: Vector3, forward: Vector3): void {
     const s = this.state;
@@ -103,10 +177,15 @@ export class KartSimulation {
     ev.miniTurbo = 0;
     ev.tricked = false;
     ev.hit = null;
+    ev.launched = -1;
 
     this.tickTimers(dt);
     if (s.liftTimer > 0) {
       this.carry(dt);
+      return;
+    }
+    if (s.launch >= 0) {
+      this.ride(dt);
       return;
     }
     const stunned = isStunned(s);
@@ -141,6 +220,7 @@ export class KartSimulation {
     if (ev.landed > 0 && !s.drifting) this.updateDrift(input, isStunned(s));
     this.updateTrackLocation();
     this.launchFromRamp();
+    this.catchLauncher();
     this.updateStuck(input, dt);
 
     // Fell into the void (well below the road) → carried back to just before where we left it.
@@ -255,8 +335,11 @@ export class KartSimulation {
     const powered = s.boostTimer > 0 || s.invincibleTimer > 0 || s.rocketTimer > 0 || s.megaTimer > 0;
     // Boosts and invincibility ignore off-road slowdown.
     const speedMul = powered ? Math.max(1, surf.speedMul) : surf.speedMul;
-    const gripMul = powered ? Math.max(1, surf.gripMul) : surf.gripMul;
-    let vmax = st.maxSpeed * (1 + 0.006 * s.coins) * speedMul;
+    // The road's own grip (ice, a polished pan) on top of the surface's.
+    const roadGrip = s.surface === SurfaceType.Road || s.surface === SurfaceType.Curb ? (this.track.def.physics?.grip ?? 1) : 1;
+    const gripMul = (powered ? Math.max(1, surf.gripMul) : surf.gripMul) * roadGrip;
+    const tp = this.track.def.physics;
+    let vmax = st.maxSpeed * (1 + 0.006 * s.coins) * speedMul * (tp?.speed ?? 1);
     if (s.shrinkTimer > 0) vmax *= 0.7;
     if (s.squishTimer > 0) vmax *= 0.45;
     if (s.invincibleTimer > 0) vmax += 4;
@@ -336,7 +419,7 @@ export class KartSimulation {
     s.velocity.copy(s.forward).multiplyScalar(vF).addScaledVector(right, vR);
 
     // Slopes: gravity component along the ground plane.
-    const g = this.v1.set(0, -GRAVITY, 0);
+    const g = this.v1.set(0, -GRAVITY * this.gravityMul, 0);
     g.addScaledVector(n, -g.dot(n));
     s.velocity.addScaledVector(g, st.slopeFactor * dt);
 
@@ -347,7 +430,7 @@ export class KartSimulation {
     const s = this.state;
     const st = this.stats;
     s.airTime += dt;
-    s.velocity.y -= GRAVITY * dt;
+    s.velocity.y -= GRAVITY * this.gravityMul * dt;
 
     // Limited air steering keeps jumps controllable (drifts keep curving through hops).
     const vF = s.velocity.dot(s.forward);
@@ -509,6 +592,12 @@ export class KartSimulation {
       if (this.loc.distanceSq > windowD - 1) this.track.locate(s.position, windowIndex, 2, this.loc);
     }
     s.trackIndex = this.loc.index;
+    const zones = this.track.def.zones;
+    if (zones?.length) {
+      const d = this.lapDistance();
+      this.zoneGravity = 1;
+      for (const z of zones) if (this.track.wrapDistance(d - z.distance) < z.length) this.zoneGravity = z.gravity;
+    }
     const sample = this.track.samples[s.trackIndex]!;
     const onRoad = Math.abs(this.loc.lateral) < sample.halfWidth + 0.5 && s.grounded;
     if (onRoad) {

@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from 'vite';
 import { fileURLToPath, URL } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { httpsLan } from './vite-https-lan';
 
 /**
  * MediaPipe's WebAssembly runtime (Padel's camera swings) is ~13 MB a file, so it isn't committed:
@@ -28,7 +29,7 @@ function mediapipeWasm(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [mediapipeWasm()],
+  plugins: [mediapipeWasm(), httpsLan(fileURLToPath(new URL('./.cert', import.meta.url)))],
   // Workers as ES modules in the build too (as in dev): Padel's pose worker.
   worker: { format: 'es' },
   resolve: {
@@ -57,6 +58,14 @@ export default defineConfig({
         'starfall-3d': fileURLToPath(new URL('./starfall-3d/index.html', import.meta.url)),
         velora: fileURLToPath(new URL('./velora/index.html', import.meta.url)),
         padel: fileURLToPath(new URL('./padel/index.html', import.meta.url)),
+        'padel-remote': fileURLToPath(new URL('./padel/remote/index.html', import.meta.url)),
+        darts: fileURLToPath(new URL('./darts/index.html', import.meta.url)),
+        'sticky-jack': fileURLToPath(new URL('./sticky-jack/index.html', import.meta.url)),
+        'crumple-zone': fileURLToPath(new URL('./crumple-zone/index.html', import.meta.url)),
+        fizzbox: fileURLToPath(new URL('./fizzbox/index.html', import.meta.url)),
+        bloodwork: fileURLToPath(new URL('./bloodwork/index.html', import.meta.url)),
+        hillbreaker: fileURLToPath(new URL('./hillbreaker/index.html', import.meta.url)),
+        blockhollow: fileURLToPath(new URL('./blockhollow/index.html', import.meta.url)),
       },
     },
   },

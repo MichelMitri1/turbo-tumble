@@ -29,13 +29,21 @@ export type Surface =
   | 'cloud'
   | 'starlight'
   | 'comet'
-  | 'rainbow';
+  | 'rainbow'
+  // World Tour II
+  | 'candy'
+  | 'nebula'
+  | 'rings'
+  | 'horizon'
+  | 'ashen'
+  | 'speedway'
+  | 'petalStone';
 
 /** Which surface a course drives on: its road style first, then its world. */
 export function surfaceFor(def: TrackDefinition): Surface {
   switch (def.roadStyle) {
     case 'sand':
-      return def.theme === 'beach' ? 'beachSand' : 'desertSand';
+      return def.theme === 'beach' || def.theme === 'reef' ? 'beachSand' : 'desertSand';
     case 'cobble':
       return 'cobble';
     case 'wood':
@@ -70,6 +78,28 @@ export function surfaceFor(def: TrackDefinition): Surface {
     starlight: 'starlight',
     comet: 'comet',
     prism: 'rainbow',
+    // World Tour II
+    lavender: 'gravel',
+    savanna: 'redDirt',
+    polder: 'pavers',
+    redwood: 'leaves',
+    terraces: 'dirt',
+    grotto: 'moss',
+    typhoon: 'coastal',
+    candy: 'candy',
+    lunar: 'metal',
+    ringworld: 'rings',
+    nebula: 'nebula',
+    blackhole: 'horizon',
+    ash: 'ashen',
+    saltflat: 'speedway',
+    sakura: 'petalStone',
+    clocktower: 'metal',
+    carnival: 'neon',
+    station: 'metal',
+    mine: 'dirt',
+    spire: 'cloud',
+    falls: 'flagstone',
   };
   return byTheme[def.theme] ?? 'asphalt';
 }
@@ -541,6 +571,131 @@ function surfaceMap(surface: Surface): Texture {
           g.stroke();
         }
       });
+    case 'candy':
+      // Frosting: pastel bands, sprinkles, a candy-cane edge.
+      return canvasTexture('candy', W, H, (g, w, h, rng) => {
+        const bands = ['#ffd0e8', '#d8f0ff', '#fff4c8', '#e8d8ff'];
+        for (let i = 0; i < 8; i++) {
+          g.fillStyle = bands[i % bands.length]!;
+          g.fillRect(0, (i * h) / 8, w, h / 8 + 1);
+        }
+        g.globalAlpha = 0.35;
+        for (let y = 0; y < h; y += 64) {
+          g.fillStyle = '#ffffff';
+          g.beginPath();
+          for (let x = 0; x <= w; x += 16) g.lineTo(x, y + Math.sin(x * 0.05) * 6);
+          g.lineTo(w, y + 12);
+          g.lineTo(0, y + 12);
+          g.fill();
+        }
+        g.globalAlpha = 1;
+        for (let i = 0; i < 1400; i++) {
+          g.save();
+          g.translate(rng.range(0, w), rng.range(0, h));
+          g.rotate(rng.range(0, 3.14));
+          g.fillStyle = rng.pick(['#ff4aa8', '#4ac8ff', '#ffd23a', '#7ad84a', '#b07aff', '#ffffff']);
+          g.fillRect(-5, -1.5, 10, 3);
+          g.restore();
+        }
+        for (const x0 of [0, w * 0.94]) for (let y = 0; y < h; y += 32) {
+          g.fillStyle = (y / 32) % 2 ? '#ffffff' : '#e8283a';
+          g.fillRect(x0, y, w * 0.06, 32);
+        }
+      });
+    case 'nebula':
+      // Smoked violet glass with teal light seams and drifting star specks.
+      return canvasTexture('nebula', W, H, (g, w, h, rng) => {
+        const grad = g.createLinearGradient(0, 0, w, 0);
+        grad.addColorStop(0, '#3a0a4a');
+        grad.addColorStop(0.5, '#1a0628');
+        grad.addColorStop(1, '#3a0a4a');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 40; i++) {
+          const r = g.createRadialGradient(rng.range(0, w), rng.range(0, h), 0, rng.range(0, w), rng.range(0, h), rng.range(30, 90));
+          r.addColorStop(0, rng.chance(0.5) ? 'rgba(255,90,220,0.35)' : 'rgba(80,220,255,0.3)');
+          r.addColorStop(1, 'rgba(0,0,0,0)');
+          g.fillStyle = r;
+          g.fillRect(0, 0, w, h);
+        }
+        speckle(g, w, h, 900, ['#ffffff', '#ffc8ff', '#9af0ff'], [1, 3], rng);
+        g.fillStyle = '#ff5ad8';
+        g.fillRect(w * 0.03, 0, w * 0.014, h);
+        g.fillRect(w * (1 - 0.044), 0, w * 0.014, h);
+        g.fillStyle = 'rgba(80,240,255,0.9)';
+        for (let y = 0; y < h; y += h / 8) g.fillRect(w * 0.497, y, w * 0.006, h * 0.06);
+      });
+    case 'rings':
+      // Packed ring ice: pale blue-white bands of grit with gold dust.
+      return canvasTexture('rings', W, H, (g, w, h, rng) => {
+        for (let x = 0; x < w; x += 4) {
+          const t = 0.5 + 0.5 * Math.sin(x * 0.06) * Math.sin(x * 0.013 + 2);
+          g.fillStyle = `rgb(${Math.round(190 + 50 * t)},${Math.round(200 + 40 * t)},${Math.round(215 + 35 * t)})`;
+          g.fillRect(x, 0, 4, h);
+        }
+        speckle(g, w, h, 5000, ['rgba(255,255,255,0.7)', 'rgba(120,150,200,0.35)', 'rgba(230,190,120,0.5)'], [1, 3], rng);
+        g.fillStyle = '#e8b860';
+        g.fillRect(w * 0.025, 0, w * 0.02, h);
+        g.fillRect(w * (1 - 0.045), 0, w * 0.02, h);
+      });
+    case 'horizon':
+      // Black glass with an orange accretion glow streaming along it.
+      return canvasTexture('horizon', W, H, (g, w, h, rng) => {
+        g.fillStyle = '#0a0606';
+        g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 70; i++) {
+          const x = rng.range(0, w);
+          const y = rng.range(0, h);
+          const l = rng.range(40, 160);
+          const gr = g.createLinearGradient(x, y, x, y + l);
+          gr.addColorStop(0, 'rgba(255,170,60,0)');
+          gr.addColorStop(0.5, `rgba(255,${Math.round(rng.range(90, 200))},40,${rng.range(0.25, 0.7)})`);
+          gr.addColorStop(1, 'rgba(255,170,60,0)');
+          g.fillStyle = gr;
+          g.fillRect(x, y, rng.range(1, 3), l);
+        }
+        g.fillStyle = '#ffb040';
+        g.fillRect(w * 0.03, 0, w * 0.012, h);
+        g.fillRect(w * (1 - 0.042), 0, w * 0.012, h);
+      });
+    case 'ashen':
+      // Grey ash-crusted rock, glowing hairline cracks.
+      return canvasTexture('ashen', W, H, (g, w, h, rng) => {
+        g.fillStyle = '#5a5654';
+        g.fillRect(0, 0, w, h);
+        speckle(g, w, h, 9000, ['#6a6664', '#4a4644', '#7a7472', '#3a3634'], [1, 4], rng);
+        crackLines(g, w, h, rng, 'rgba(255,110,30,0.85)', 26, [1, 2.4], 7);
+        edgeShade(g, w, h, 'rgba(0,0,0,0.35)', 0.07);
+      });
+    case 'speedway':
+      // Fresh black asphalt with racing stripes down the middle.
+      return canvasTexture('speedway', W, H, (g, w, h, rng) => {
+        g.fillStyle = '#2a2c30';
+        g.fillRect(0, 0, w, h);
+        speckle(g, w, h, 7000, ['#34363a', '#222428', '#3e4044'], [1, 2], rng);
+        for (const [u, c] of [[0.44, '#2a6ad8'], [0.5, '#ffffff'], [0.56, '#d8342a']] as const) {
+          g.fillStyle = c;
+          g.fillRect(w * (u - 0.018), 0, w * 0.036, h);
+        }
+        g.fillStyle = '#f2f2f2';
+        g.fillRect(w * 0.03, 0, w * 0.012, h);
+        g.fillRect(w * (1 - 0.042), 0, w * 0.012, h);
+      });
+    case 'petalStone':
+      // Temple flagstones, rose-grey, scattered with cherry petals.
+      return canvasTexture('petalStone', W, H, (g, w, h, rng) => {
+        stones(g, w, h, rng, { cols: 5, rows: 10, base: ['#b8a8ac', '#c8b8bc', '#a8989c', '#d0c4c4'], mortar: '#8a7a7e', jitter: 4, radius: 8 });
+        for (let i = 0; i < 700; i++) {
+          g.save();
+          g.translate(rng.range(0, w), rng.range(0, h));
+          g.rotate(rng.range(0, 6.28));
+          g.fillStyle = rng.pick(['#ffb8d4', '#ffd0e0', '#ff9cc4']);
+          g.beginPath();
+          g.ellipse(0, 0, 6, 3.5, 0, 0, 6.28);
+          g.fill();
+          g.restore();
+        }
+      });
     case 'starlight':
       return canvasTexture('starlight', W, H, (g, w, h, rng) => {
         const grad = g.createLinearGradient(0, 0, w, 0);
@@ -566,6 +721,9 @@ function surfaceGlow(surface: Surface): Texture | null {
     case 'starlight':
     case 'comet':
     case 'basalt':
+    case 'nebula':
+    case 'horizon':
+    case 'ashen':
       return surfaceMap(surface);
     case 'moss':
       return canvasTexture('moss-glow', W, H, (g, w, h, rng) => {
@@ -598,6 +756,13 @@ const LOOK: Partial<Record<Surface, SurfaceLook>> = {
   boardwalk: { roughness: 0.9 },
   beachSand: { roughness: 0.95 },
   desertSand: { roughness: 0.95 },
+  candy: { roughness: 0.35, emissive: '#ffffff', emissiveIntensity: 0.08 },
+  nebula: { roughness: 0.2, metalness: 0.3, emissive: '#ffffff', emissiveIntensity: 0.7 },
+  rings: { roughness: 0.45, metalness: 0.15, emissive: '#cfe4ff', emissiveIntensity: 0.18 },
+  horizon: { roughness: 0.15, metalness: 0.5, emissive: '#ffffff', emissiveIntensity: 1.1 },
+  ashen: { roughness: 0.95, emissive: '#ffffff', emissiveIntensity: 0.25 },
+  speedway: { roughness: 0.7 },
+  petalStone: { roughness: 0.85 },
 };
 
 const materials = new Map<Surface, Material>();
@@ -704,6 +869,13 @@ export const CURB_COLORS: Partial<Record<Surface, [string, string]>> = {
   starlight: ['#8af0ff', '#2a2a7a'],
   comet: ['#5affd8', '#0a2a2a'],
   rainbow: ['#ffffff', '#ffd8f8'],
+  candy: ['#e8283a', '#ffffff'],
+  nebula: ['#ff5ad8', '#1a0628'],
+  rings: ['#e8b860', '#f4f8ff'],
+  horizon: ['#ffb040', '#0a0606'],
+  ashen: ['#2a2626', '#ff7a2a'],
+  speedway: ['#2a6ad8', '#ffffff'],
+  petalStone: ['#d8342a', '#f4ece8'],
 };
 
 export function curbTextureFor(surface: Surface): Texture | null {
@@ -779,15 +951,51 @@ export function barrierTextureFor(surface: Surface): Texture | null {
         g.fillStyle = '#ff6a1a';
         g.fillRect(0, h * 0.45, w, 4);
       });
+    case 'candy':
+      return canvasTexture('wall-candy', 64, 256, (g, w, h) => {
+        for (let y = -64; y < h + 64; y += 32) {
+          g.fillStyle = (Math.round(y / 32) & 1) ? '#ffffff' : '#ff4aa8';
+          g.beginPath();
+          g.moveTo(0, y);
+          g.lineTo(w, y + 32);
+          g.lineTo(w, y + 64);
+          g.lineTo(0, y + 32);
+          g.fill();
+        }
+      });
+    case 'ashen':
+      return canvasTexture('wall-ashen', 64, 256, (g, w, h, rng) => {
+        g.fillStyle = '#3a3634';
+        g.fillRect(0, 0, w, h);
+        speckle(g, w, h, 500, ['#4a4644', '#2a2624'], [2, 6], rng);
+        g.fillStyle = '#ff7a2a';
+        for (let y = 20; y < h; y += 90) g.fillRect(0, y, w, 2);
+      });
+    case 'speedway':
+      return canvasTexture('wall-speedway', 64, 256, (g, w, h) => {
+        g.fillStyle = '#f2f2f2';
+        g.fillRect(0, 0, w, h);
+        g.fillStyle = '#2a6ad8';
+        g.fillRect(0, h * 0.2, w, 10);
+        g.fillStyle = '#d8342a';
+        g.fillRect(0, h * 0.7, w, 10);
+      });
+    case 'petalStone':
+      return canvasTexture('wall-petal', 128, 256, (g, w, h, rng) => {
+        stones(g, w, h, rng, { cols: 3, rows: 10, base: ['#a8989c', '#b8a8ac', '#988a8e'], mortar: '#6a5a5e', jitter: 3, radius: 6, moss: 'rgba(255,170,200,0.4)' });
+      });
     case 'neon':
     case 'starlight':
     case 'comet':
+    case 'nebula':
+    case 'rings':
+    case 'horizon':
       return canvasTexture(`wall-${surface}`, 64, 256, (g, w, h) => {
         g.fillStyle = '#1a1830';
         g.fillRect(0, 0, w, h);
-        g.fillStyle = surface === 'neon' ? '#3fe8ff' : '#8af0ff';
+        g.fillStyle = surface === 'neon' ? '#3fe8ff' : surface === 'nebula' ? '#ff5ad8' : surface === 'rings' ? '#e8b860' : surface === 'horizon' ? '#ffb040' : '#8af0ff';
         g.fillRect(0, 10, w, 6);
-        g.fillStyle = surface === 'neon' ? '#ff3fb4' : '#ffe14d';
+        g.fillStyle = surface === 'neon' ? '#ff3fb4' : surface === 'nebula' ? '#50f0ff' : surface === 'horizon' ? '#ff5a1a' : '#ffe14d';
         for (let y = 40; y < h; y += 64) g.fillRect(0, y, w, 4);
       });
     case 'beachSand':
@@ -829,5 +1037,5 @@ export function barrierTextureFor(surface: Surface): Texture | null {
 
 /** Glow for neon-ish walls. */
 export function barrierGlow(surface: Surface): boolean {
-  return surface === 'neon' || surface === 'starlight' || surface === 'comet' || surface === 'basalt' || surface === 'moss' || surface === 'rainbow';
+  return surface === 'neon' || surface === 'starlight' || surface === 'comet' || surface === 'basalt' || surface === 'moss' || surface === 'rainbow' || surface === 'nebula' || surface === 'rings' || surface === 'horizon';
 }

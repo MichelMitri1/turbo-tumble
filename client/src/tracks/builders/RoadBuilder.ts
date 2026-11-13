@@ -90,7 +90,7 @@ export function buildRoad(ctx: BuildContext): void {
     );
   }
   const curbTex = curbTextureFor(surface);
-  const curbMat = curbTex ? new MeshStandardMaterial({ map: curbTex, roughness: 0.7, ...(surface === 'neon' || surface === 'rainbow' || surface === 'starlight' || surface === 'comet' ? { emissive: new Color('#ffffff'), emissiveMap: curbTex, emissiveIntensity: 0.5 } : {}) }) : TrackMaterials.curb();
+  const curbMat = curbTex ? new MeshStandardMaterial({ map: curbTex, roughness: 0.7, ...(surface === 'neon' || surface === 'rainbow' || surface === 'starlight' || surface === 'comet' || surface === 'nebula' || surface === 'horizon' ? { emissive: new Color('#ffffff'), emissiveMap: curbTex, emissiveIntensity: 0.5 } : {}) }) : TrackMaterials.curb();
   if (curbs.length) ctx.add(mesh(mergeMeshData(curbs), curbMat, 'curbs'));
 
   buildBarriers(ctx, surface);

@@ -57,6 +57,10 @@ export interface KartState {
   lipSpeed: number;
   /** Seconds left being lowered back onto the road by the pickup carrier after a fall. */
   liftTimer: number;
+  /** Riding a launcher (cannon, lift…): its index (-1 none), progress 0…1 and the lane kept. */
+  launch: number;
+  launchT: number;
+  launchLat: number;
 
   // --- Status effects (seconds remaining)
   spinTimer: number;
@@ -95,6 +99,8 @@ export interface KartEvents {
   tricked: boolean;
   /** Hit received this tick. */
   hit: HitKind | null;
+  /** Caught by a launcher this tick (its index), -1 if not. */
+  launched: number;
 }
 
 export function createKartState(): KartState {
@@ -130,6 +136,9 @@ export function createKartState(): KartState {
     slipstreamCooldown: 0,
     lipSpeed: 0,
     liftTimer: 0,
+    launch: -1,
+    launchT: 0,
+    launchLat: 0,
     spinTimer: 0,
     tumbleTimer: 0,
     squishTimer: 0,
@@ -145,7 +154,7 @@ export function createKartState(): KartState {
 }
 
 export function createKartEvents(): KartEvents {
-  return { landed: 0, wallHit: 0, hopped: false, jumped: false, respawned: false, driftStarted: false, driftStageUp: 0, miniTurbo: 0, tricked: false, hit: null };
+  return { landed: 0, wallHit: 0, hopped: false, jumped: false, respawned: false, driftStarted: false, driftStageUp: 0, miniTurbo: 0, tricked: false, hit: null, launched: -1 };
 }
 
 /** True while the kart has no control (spinning out or tumbling). Squished karts still drive, slowly. */

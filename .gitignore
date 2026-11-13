@@ -4,3 +4,4 @@ dist
 *.log
 smoke-out/
 tools/.scratch/
+client/.cert/

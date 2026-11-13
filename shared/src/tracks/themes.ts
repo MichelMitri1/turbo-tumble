@@ -1,4 +1,4 @@
-import type { LandmarkPlacement, LightingDefinition, PropPlacement, ScatterRule, SkyDefinition, TerrainDefinition } from '../types/track';
+import type { LandmarkPlacement, LightingDefinition, PropPlacement, ScatterRule, SkyDefinition, TerrainDefinition, WeatherKind } from '../types/track';
 
 /** Everything that makes a track look like a place: terrain colours, sky, light, scenery. */
 export interface Theme {
@@ -22,6 +22,9 @@ export interface Theme {
   noCrowd?: boolean;
   /** Asset-manifest models for static road obstacles (cycled); default pylons. */
   hazards?: string[];
+  /** Atmosphere particles (petals, rain, snow, ash…) and storm lightning. */
+  weather?: WeatherKind;
+  lightning?: boolean;
 }
 
 const rule = (models: string[], count: number, min: number, max: number, scale: [number, number], seed: number, extra: Partial<ScatterRule> = {}): ScatterRule => ({
@@ -539,5 +542,687 @@ export const THEMES: Record<string, Theme> = {
     halfWidth: 9,
     noCrowd: true,
     scatter: () => [],
+  },
+
+  // ================================================================ World Tour II
+
+  /** Sakura Hills: cherry blossom on green hills, spring sun, petals everywhere. */
+  sakura: {
+    id: 'sakura',
+    palette: { grassA: '#7cc95a', grassB: '#a7d97a', shoulder: '#e8b8c8', sand: '#f2d8dc', rock: '#9a8a8e' },
+    noiseAmplitude: 6,
+    lakes: true,
+    liquid: { color: '#5ab8d8', opacity: 0.88 },
+    lighting: { ...DAY_LIGHT, sunColor: '#fff0f0', skyColor: '#ffe0ee', groundColor: '#7a9a5a', exposure: 1.08 },
+    sky: { ...DAY_SKY, top: '#5aa0e8', horizon: '#ffe4f0', bottom: '#fff4f8', sunGlow: '#fff0f4', fogColor: '#f8e0ec', fogNear: 150, fogFar: 1100, clouds: 20 },
+    mountains: { low: '#6aa45a', mid: '#9a9ab8', peak: '#ffffff', snow: true },
+    music: 'music-sunny',
+    halfWidth: 9,
+    hazards: ['stone_tallA', 'stone_tallB'],
+    scatter: (s) => [
+      rule(TREES, 640, 6, 240, [6, 9.5], s + 1, { castShadow: true, tint: '#ffb3d1', tintAmount: 0.6 }),
+      rule(['tree_detailed', 'tree_fat'], 160, 30, 300, [8, 11], s + 2, { castShadow: true, tint: '#ffffff', tintAmount: 0.45 }),
+      rule(BUSHES, 380, 1.5, 40, [3.5, 6], s + 3, { tint: '#ff9fc4', tintAmount: 0.35 }),
+      rule(['stone_tallA', 'stone_largeA', 'rock_largeB'], 90, 4, 120, [2.5, 5], s + 4, { tint: '#b8b0b4', tintAmount: 0.4 }),
+      rule(['flower_redA', 'flower_purpleA', 'grass_large'], 900, 0.8, 50, [3, 4.5], s + 5, { tint: '#ffc0dc', tintAmount: 0.5 }),
+    ],
+  },
+
+  /** Lavender Fields: purple rows to the horizon, golden afternoon, stone farmhouses. */
+  lavender: {
+    id: 'lavender',
+    palette: { grassA: '#7a6ab8', grassB: '#9a86d0', shoulder: '#c8b48a', sand: '#e0cfa0', rock: '#a8988a' },
+    noiseAmplitude: 4,
+    lakes: false,
+    lighting: { ...DAY_LIGHT, sunDirection: [-0.7, 0.5, -0.3], sunColor: '#ffe2b0', sunIntensity: 2.6, skyColor: '#e8d8ff', groundColor: '#6a5a8a', exposure: 1.06 },
+    sky: { ...DAY_SKY, top: '#3d7fd8', horizon: '#ffe6c8', bottom: '#fff2e0', sunGlow: '#ffe0a8', fogColor: '#e8dcec', fogNear: 170, fogFar: 1200, clouds: 16 },
+    mountains: { low: '#8a7ab0', mid: '#a89cb8', peak: '#e8e0f0' },
+    music: 'music-menu',
+    halfWidth: 9,
+    hazards: ['log_stack'],
+    scatter: (s) => [
+      rule(['flower_purpleA', 'grass_large'], 2600, 1, 160, [3.5, 5.5], s + 1, { tint: '#9a6ad8', tintAmount: 0.7 }),
+      rule(['tree_tall', 'tree_thin', 'tree_cone'], 260, 8, 300, [7, 12], s + 2, { castShadow: true, tint: '#3a6a3a', tintAmount: 0.35 }),
+      rule(['tree_oak', 'tree_default'], 120, 20, 260, [6, 9], s + 3, { castShadow: true, tint: '#8aa04a', tintAmount: 0.25 }),
+      rule(['log_stack', 'fence_planks', 'stone_largeA'], 90, 3, 70, [3, 5], s + 4),
+    ],
+  },
+
+  /** Savanna Sprint: tall gold grass, flat-topped acacias, kopje boulders, a red-dust road. */
+  savanna: {
+    id: 'savanna',
+    palette: { grassA: '#c8a84a', grassB: '#d8bc62', shoulder: '#b8784a', sand: '#d8a868', rock: '#8a6a4a' },
+    noiseAmplitude: 5,
+    lakes: true,
+    liquid: { color: '#6a9a8a', opacity: 0.9 },
+    lighting: { ...DAY_LIGHT, sunDirection: [0.6, 0.5, -0.5], sunColor: '#ffd89a', sunIntensity: 2.8, skyColor: '#ffe8c0', groundColor: '#8a6a3a', exposure: 1.06 },
+    sky: { ...DAY_SKY, top: '#3a8ad8', horizon: '#ffe0a8', bottom: '#fff0d0', sunGlow: '#ffd890', fogColor: '#f0d8a8', fogNear: 200, fogFar: 1300, clouds: 10 },
+    mountains: { low: '#a8884a', mid: '#9a7a5a', peak: '#c8a880' },
+    music: 'music-dunes',
+    halfWidth: 9,
+    hazards: ['rock_largeD', 'rock_largeE'],
+    scatter: (s) => [
+      rule(['tree_plateau_dark', 'tree_plateau_fall'], 260, 8, 320, [7, 11], s + 1, { castShadow: true, tint: '#6a8a3a', tintAmount: 0.55 }),
+      rule(['grass_large', 'plant_flatTall'], 2000, 1, 120, [3.5, 6], s + 2, { tint: '#d8b860', tintAmount: 0.7 }),
+      rule(['rock_largeD', 'rock_largeE', 'rock_tallB'], 140, 6, 260, [4, 10], s + 3, { castShadow: true, tint: '#a8784a', tintAmount: 0.4 }),
+      rule(['plant_bush', 'cactus_short'], 200, 2, 90, [2.5, 4.5], s + 4, { tint: '#8a8a3a', tintAmount: 0.4 }),
+    ],
+    landmarks: () => [{ type: 'balloon', position: [80, 90, -60], params: { color: 3 } }, { type: 'balloon', position: [-120, 110, 90], params: { color: 1 } }],
+  },
+
+  /** Tulip Polder: dead-flat green, stripes of tulips, canals and windmills. */
+  polder: {
+    id: 'polder',
+    palette: { grassA: '#5ab84a', grassB: '#7ac85a', shoulder: '#4aa83e', sand: '#d8c890', rock: '#8a8478' },
+    noiseAmplitude: 1.2,
+    lakes: true,
+    liquid: { color: '#4a90b8', opacity: 0.9 },
+    lighting: { ...DAY_LIGHT, sunColor: '#fff6e0', exposure: 1.07 },
+    sky: { ...DAY_SKY, top: '#4a8ae0', horizon: '#e4f0ff', fogColor: '#dce8f4', fogNear: 200, fogFar: 1300, clouds: 34 },
+    mountains: null,
+    music: 'music-sunny',
+    halfWidth: 9,
+    hazards: ['pylon'],
+    scatter: (s) => [
+      rule(['flower_redA', 'flower_redB'], 1400, 2, 110, [3.5, 5], s + 1, { tint: '#ff3a3a', tintAmount: 0.45 }),
+      rule(['flower_yellowA', 'flower_yellowB'], 1200, 2, 110, [3.5, 5], s + 2, { tint: '#ffd23a', tintAmount: 0.4 }),
+      rule(['flower_purpleA'], 700, 2, 110, [3.5, 5], s + 3),
+      rule(['tree_tall', 'tree_default'], 220, 30, 320, [6, 9], s + 4, { castShadow: true }),
+    ],
+    landmarks: () => [
+      { type: 'windmill', position: [0, 0, 0], yaw: 120, scale: 1.2 },
+      { type: 'balloon', position: [100, 85, 120], params: { color: 2 } },
+    ],
+  },
+
+  /** Redwood Rise: towering red-barked giants, ferns and morning mist. */
+  redwood: {
+    id: 'redwood',
+    palette: { grassA: '#2e4a2a', grassB: '#3a5a32', shoulder: '#5a3a28', sand: '#6a5040', rock: '#4a4440' },
+    noiseAmplitude: 9,
+    lakes: true,
+    liquid: { color: '#2a4a5a', opacity: 0.92 },
+    lighting: { sunDirection: [0.8, 0.22, -0.4], sunColor: '#ff9a5a', sunIntensity: 2.1, skyColor: '#8a7aa8', groundColor: '#2a2018', hemiIntensity: 1.1, exposure: 1.1 },
+    sky: { top: '#2a2a5a', horizon: '#ff9a6a', bottom: '#c87a6a', sunGlow: '#ffa060', fogColor: '#5a4a5a', fogNear: 50, fogFar: 460, clouds: 10, stars: 0.3 },
+    mountains: { low: '#1a2a1e', mid: '#2a3446', peak: '#5a5a7a' },
+    music: 'music-menu',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['stump_oldTall', 'log_large'],
+    scatter: (s) => [
+      rule(['tree_pineTallA_detailed', 'tree_pineTallB_detailed', 'tree_pineTallC_detailed', 'tree_pineTallD_detailed'], 760, 6, 300, [14, 24], s + 1, { castShadow: true, tint: '#7a3a22', tintAmount: 0.3 }),
+      rule(['plant_flatTall', 'plant_bushLargeTriangle', 'grass_large'], 900, 1, 60, [3.5, 6], s + 2, { tint: '#2a5a22', tintAmount: 0.4 }),
+      rule(['stump_old', 'stump_oldTall', 'log_large'], 200, 3, 100, [3, 5.5], s + 3, { tint: '#6a3a22', tintAmount: 0.3 }),
+      rule(['mushroom_tan', 'mushroom_tanGroup'], 160, 1, 40, [2.5, 4], s + 4),
+    ],
+  },
+
+  /** Salt Flats: a blinding pink-white salt pan, red buttes far off, heat haze. */
+  saltflat: {
+    id: 'saltflat',
+    palette: { grassA: '#f4ece4', grassB: '#ecdcd4', shoulder: '#e0cfc4', sand: '#f8f0e8', rock: '#b8a090' },
+    noiseAmplitude: 0.6,
+    lakes: true,
+    liquid: { color: '#f0c8c8', opacity: 0.55 },
+    lighting: { sunDirection: [-0.3, 0.9, -0.2], sunColor: '#fff4e0', sunIntensity: 2.5, skyColor: '#ffe8d8', groundColor: '#e8d8cc', hemiIntensity: 1.05, exposure: 0.97 },
+    sky: { top: '#5a98e0', horizon: '#ffe8d0', bottom: '#fff4e8', sunGlow: '#fff0c8', fogColor: '#f4e2d4', fogNear: 280, fogFar: 1700, clouds: 3 },
+    mountains: { low: '#c8906a', mid: '#a86a50', peak: '#d8a888' },
+    music: 'music-dunes',
+    halfWidth: 9,
+    hazards: ['pylon'],
+    scatter: (s) => [
+      rule(TALL_ROCKS, 40, 160, 420, [30, 60], s + 1, { tint: '#b87a5a', tintAmount: 0.6 }),
+      rule(['rock_largeA', 'rock_largeC', 'stone_largeB'], 50, 8, 300, [2, 5], s + 2, { tint: '#ffffff', tintAmount: 0.5 }),
+    ],
+  },
+
+  /** Painted Canyon: banded badlands — purple, rust and cream layers under a hard sun. */
+  badlands: {
+    id: 'badlands',
+    palette: { grassA: '#b87a5a', grassB: '#9a6a7a', shoulder: '#d8b08a', sand: '#e8c8a0', rock: '#7a4a5a' },
+    noiseAmplitude: 10,
+    lakes: false,
+    lighting: { ...DAY_LIGHT, sunDirection: [0.5, 0.6, -0.5], sunColor: '#ffe0b8', sunIntensity: 2.6, skyColor: '#ffd8c0', groundColor: '#7a4a4a', exposure: 1.05 },
+    sky: { ...DAY_SKY, top: '#2a6ad0', horizon: '#ffd8b8', bottom: '#ffe8d0', sunGlow: '#ffd8a0', fogColor: '#e8c0a8', fogNear: 170, fogFar: 1150, clouds: 8 },
+    mountains: { low: '#9a5a6a', mid: '#c87a5a', peak: '#f0d0a8' },
+    music: 'music-dunes',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['rock_tallA', 'rock_tallB'],
+    scatter: (s) => [
+      rule(TALL_ROCKS, 360, 5, 320, [7, 18], s + 1, { castShadow: true, tint: '#b8604a', tintAmount: 0.5 }),
+      rule(TALL_ROCKS, 140, 6, 300, [6, 14], s + 2, { castShadow: true, tint: '#8a5a8a', tintAmount: 0.5 }),
+      rule(TALL_ROCKS, 50, 140, 420, [28, 50], s + 3, { tint: '#e8b88a', tintAmount: 0.55 }),
+      rule(['cactus_tall', 'cactus_short', 'plant_bush'], 220, 2, 120, [2.5, 5], s + 4, { tint: '#6a7a4a', tintAmount: 0.3 }),
+    ],
+  },
+
+  /** Bamboo Grove: walls of green bamboo, stone lanterns, a misty stream. */
+  bamboo: {
+    id: 'bamboo',
+    palette: { grassA: '#5aa04a', grassB: '#78b85a', shoulder: '#4a8a3e', sand: '#c8c09a', rock: '#7a8a7a' },
+    noiseAmplitude: 6,
+    lakes: true,
+    liquid: { color: '#3aa8a0', opacity: 0.86 },
+    lighting: { ...DAY_LIGHT, sunDirection: [-0.2, 0.85, -0.4], sunColor: '#f8ffe0', sunIntensity: 2.2, skyColor: '#d8f0d0', groundColor: '#4a7a3a', hemiIntensity: 1.35, exposure: 1.05 },
+    sky: { ...DAY_SKY, top: '#5aa0c8', horizon: '#e0f2e0', bottom: '#f0f8ea', sunGlow: '#f8ffe0', fogColor: '#cce4cc', fogNear: 70, fogFar: 600, clouds: 18 },
+    mountains: { low: '#3a7a4a', mid: '#5a8a6a', peak: '#a0c0a8' },
+    music: 'music-dunes',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['statue_column', 'stone_tallC'],
+    scatter: (s) => [
+      rule(['tree_thin', 'tree_tall'], 1500, 3, 220, [9, 16], s + 1, { castShadow: true, tint: '#8ac84a', tintAmount: 0.6 }),
+      rule(['tree_thin_dark'], 500, 10, 260, [10, 17], s + 2, { tint: '#4a8a3a', tintAmount: 0.4 }),
+      rule(['statue_column', 'statue_block'], 40, 3, 30, [2, 3], s + 3, { tint: '#9a9a8a', tintAmount: 0.4 }),
+      rule(['grass_large', 'plant_flatTall'], 800, 1, 50, [3, 5], s + 4),
+    ],
+  },
+
+  /** Highland Moor: heather and bracken, grey skies, lochs and standing stones. */
+  moor: {
+    id: 'moor',
+    palette: { grassA: '#6a6a3a', grassB: '#8a5a6a', shoulder: '#5a5a3a', sand: '#9a8a6a', rock: '#6a6a6e' },
+    noiseAmplitude: 9,
+    lakes: true,
+    liquid: { color: '#3a5a6a', opacity: 0.94 },
+    lighting: { sunDirection: [-0.4, 0.6, -0.5], sunColor: '#e8ecf0', sunIntensity: 1.8, skyColor: '#b8c4d0', groundColor: '#4a4a3a', hemiIntensity: 1.35, exposure: 1.06 },
+    sky: { top: '#6a7a8a', horizon: '#c8d0d8', bottom: '#d8dce0', sunGlow: '#f0f4f8', fogColor: '#a8b4bc', fogNear: 90, fogFar: 700, clouds: 40 },
+    mountains: { low: '#5a5a3a', mid: '#6a6a6e', peak: '#a8a8b0' },
+    music: 'music-menu',
+    halfWidth: 9,
+    hazards: ['stone_tallA', 'stone_tallB'],
+    scatter: (s) => [
+      rule(['plant_bush', 'grass_large', 'flower_purpleA'], 1800, 1, 200, [3, 5.5], s + 1, { tint: '#8a4a7a', tintAmount: 0.45 }),
+      rule(['stone_tallA', 'stone_tallB', 'stone_tallC'], 140, 6, 260, [4, 9], s + 2, { castShadow: true, tint: '#7a7a80', tintAmount: 0.4 }),
+      rule(['tree_pineRoundA', 'tree_pineDefaultA'], 120, 30, 300, [6, 9], s + 3, { castShadow: true, tint: '#2a4a2a', tintAmount: 0.3 }),
+      rule(ROCKS, 160, 3, 180, [2.5, 6], s + 4, { tint: '#8a8a8a', tintAmount: 0.3, avoidWater: false }),
+    ],
+  },
+
+  /** Rice Terraces: emerald paddies stepping up a mountain, water everywhere. */
+  terraces: {
+    id: 'terraces',
+    palette: { grassA: '#6ac84a', grassB: '#9ade5a', shoulder: '#8a7a4a', sand: '#b8a070', rock: '#7a7468' },
+    noiseAmplitude: 10,
+    lakes: true,
+    liquid: { color: '#7ac8c0', opacity: 0.8 },
+    lighting: { ...DAY_LIGHT, sunDirection: [0.4, 0.7, -0.4], sunColor: '#fff4d8', skyColor: '#d8f4e0', groundColor: '#5a8a3a', exposure: 1.06 },
+    sky: { ...DAY_SKY, top: '#4a9ae0', horizon: '#e0f4f0', bottom: '#f0faf4', fogColor: '#d0ece0', fogNear: 120, fogFar: 900, clouds: 30 },
+    mountains: { low: '#4a9a4a', mid: '#5a8a5a', peak: '#9ab89a' },
+    music: 'music-dunes',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['log_stack'],
+    scatter: (s) => [
+      rule(['crops_wheatStageB', 'grass_large'], 2200, 2, 160, [3, 4.5], s + 1, { tint: '#7ad84a', tintAmount: 0.6, avoidWater: false }),
+      rule(PALMS, 160, 10, 260, [6, 9], s + 2, { castShadow: true }),
+      rule(['tree_fat', 'tree_detailed'], 200, 20, 300, [6, 9], s + 3, { castShadow: true }),
+      rule(['fence_planks', 'log_stack'], 80, 3, 50, [3, 4.5], s + 4),
+    ],
+  },
+
+  /** Taiga Trail: dawn over birch and spruce, frost on the moss, a pink sky. */
+  taiga: {
+    id: 'taiga',
+    palette: { grassA: '#8a9a7a', grassB: '#c8d0c4', shoulder: '#a8b0a4', sand: '#d8dcd8', rock: '#6a7078' },
+    noiseAmplitude: 7,
+    lakes: true,
+    liquid: { color: '#6a9ab8', opacity: 0.95 },
+    lighting: { sunDirection: [0.8, 0.3, -0.4], sunColor: '#ffc8a8', sunIntensity: 2.1, skyColor: '#e8c8d8', groundColor: '#5a6a5a', hemiIntensity: 1.25, exposure: 1.06 },
+    sky: { top: '#4a6aa8', horizon: '#ffb8a0', bottom: '#ffd8c8', sunGlow: '#ffb090', fogColor: '#d8c0c8', fogNear: 110, fogFar: 820, clouds: 14 },
+    mountains: { low: '#4a5a5a', mid: '#8a8aa0', peak: '#f8f0f4', snow: true },
+    music: 'music-frost',
+    halfWidth: 9,
+    hazards: ['log_stack', 'stump_round'],
+    scatter: (s) => [
+      rule(PINES, 680, 6, 300, [7, 13], s + 1, { castShadow: true, tint: '#e8f0f0', tintAmount: 0.25 }),
+      rule(['tree_thin', 'tree_tall'], 380, 5, 220, [7, 11], s + 2, { castShadow: true, tint: '#f4f0e8', tintAmount: 0.55 }),
+      rule(['rock_largeB', 'rock_largeC', 'stone_largeA'], 160, 3, 160, [2.5, 6], s + 3, { tint: '#d8e0e8', tintAmount: 0.35, avoidWater: false }),
+      rule(['grass_large', 'plant_bush'], 600, 1, 40, [3, 4.5], s + 4, { tint: '#c8a8a0', tintAmount: 0.35 }),
+    ],
+  },
+
+  /** Moonlit Dunes: a blue night desert, an oasis, palms and a huge moon. */
+  nightdunes: {
+    id: 'nightdunes',
+    palette: { grassA: '#4a5a8a', grassB: '#5a6a98', shoulder: '#6a7298', sand: '#7a82a8', rock: '#3a4060' },
+    noiseAmplitude: 9,
+    lakes: true,
+    liquid: { color: '#2a6a9a', emissive: '#1a3a6a', emissiveIntensity: 0.35, opacity: 0.92 },
+    lighting: { sunDirection: [-0.3, 0.7, -0.6], sunColor: '#c8d8ff', sunIntensity: 1.6, skyColor: '#7a8ad0', groundColor: '#2a3050', hemiIntensity: 1.3, exposure: 1.14 },
+    sky: { top: '#040a24', horizon: '#3a4a8a', bottom: '#5a6aa0', sunGlow: '#f0f4ff', fogColor: '#2a3460', fogNear: 120, fogFar: 900, clouds: 4, stars: 1 },
+    mountains: { low: '#3a4470', mid: '#4a5280', peak: '#7a84b0' },
+    music: 'music-dunes',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['cactus_tall'],
+    scatter: (s) => [
+      rule(PALMS, 120, 4, 120, [6, 9], s + 1, { castShadow: true, tint: '#2a4a5a', tintAmount: 0.35 }),
+      rule(['cactus_tall', 'cactus_short'], 200, 3, 200, [3, 6], s + 2, { tint: '#3a5a6a', tintAmount: 0.35 }),
+      rule(['rock_largeA', 'rock_tallA'], 100, 6, 260, [3, 9], s + 3, { tint: '#4a5070', tintAmount: 0.5 }),
+    ],
+  },
+
+  /** Haunted Hollow: purple night, dead woods, graves and jack-o'-lanterns. */
+  haunted: {
+    id: 'haunted',
+    palette: { grassA: '#3a3448', grassB: '#4a3a50', shoulder: '#2a2834', sand: '#4a4040', rock: '#3a3a44' },
+    noiseAmplitude: 6,
+    lakes: true,
+    liquid: { color: '#3a2a5a', emissive: '#4a2a8a', emissiveIntensity: 0.5, opacity: 0.94 },
+    lighting: { sunDirection: [0.3, 0.6, -0.6], sunColor: '#c8b8ff', sunIntensity: 1.4, skyColor: '#8a6ad0', groundColor: '#1a1424', hemiIntensity: 1.2, exposure: 1.14 },
+    sky: { top: '#0a0418', horizon: '#5a2a7a', bottom: '#7a3a6a', sunGlow: '#e0d0ff', fogColor: '#2a1a3a', fogNear: 60, fogFar: 560, clouds: 14, stars: 0.7 },
+    mountains: { low: '#1a1424', mid: '#2a2038', peak: '#4a3a5a' },
+    music: 'music-neon',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['stump_oldTall', 'crop_pumpkin'],
+    scatter: (s) => [
+      rule(['tree_thin_dark', 'tree_default_dark', 'tree_tall_dark', 'tree_plateau_dark'], 720, 5, 280, [6, 11], s + 1, { castShadow: true, tint: '#1a1a22', tintAmount: 0.6 }),
+      rule(['crop_pumpkin'], 220, 1.5, 40, [3, 5], s + 2, { tint: '#ff7a1a', tintAmount: 0.3 }),
+      rule(['stump_old', 'stump_oldTall', 'hanging_moss'], 260, 2, 90, [3, 5], s + 3, { tint: '#2a2a2a', tintAmount: 0.4 }),
+      rule(['mushroom_tan', 'mushroom_tanGroup'], 160, 1, 40, [2.5, 4], s + 4, { tint: '#a87aff', tintAmount: 0.5 }),
+    ],
+  },
+
+  /** Candy Canyon: pink frosting hills, lollipop trees, gumdrop rocks, a fizzy river. */
+  candy: {
+    id: 'candy',
+    palette: { grassA: '#ffb8d8', grassB: '#ffd0e4', shoulder: '#b8e8ff', sand: '#fff0c8', rock: '#c88ad8' },
+    noiseAmplitude: 7,
+    lakes: true,
+    liquid: { color: '#ff7ac8', emissive: '#ff4aa8', emissiveIntensity: 0.4, opacity: 0.85 },
+    lighting: { ...DAY_LIGHT, sunColor: '#fff0f8', skyColor: '#ffe0f4', groundColor: '#ff9ac8', hemiIntensity: 1.4, exposure: 1.04 },
+    sky: { top: '#8ac8ff', horizon: '#ffe0f4', bottom: '#fff4fa', sunGlow: '#fff0ff', fogColor: '#ffd8ec', fogNear: 160, fogFar: 1100, clouds: 30 },
+    mountains: { low: '#ff9ac8', mid: '#c8a0ff', peak: '#ffffff', snow: true },
+    music: 'music-sunny',
+    halfWidth: 9,
+    hazards: ['mushroom_red'],
+    scatter: (s) => [
+      rule(['tree_fat', 'tree_detailed', 'tree_oak'], 340, 6, 260, [6, 9], s + 1, { castShadow: true, tint: '#ff7ab8', tintAmount: 0.7 }),
+      rule(['tree_fat', 'tree_blocks'], 200, 6, 260, [6, 9], s + 2, { castShadow: true, tint: '#7ad8ff', tintAmount: 0.7 }),
+      rule(['mushroom_redTall', 'mushroom_red', 'mushroom_redGroup'], 300, 2, 120, [4, 8], s + 3, { castShadow: true, tint: '#ffe04a', tintAmount: 0.35 }),
+      rule(['rock_largeB', 'rock_largeC'], 160, 3, 160, [2.5, 5], s + 4, { tint: '#b88aff', tintAmount: 0.8 }),
+    ],
+    landmarks: () => [{ type: 'candy', params: { count: 14 } }],
+  },
+
+  /** Glowshroom Grotto: a cavern world — dark teal stone, glowing pools and fungi. */
+  grotto: {
+    id: 'grotto',
+    palette: { grassA: '#1e3a3a', grassB: '#244444', shoulder: '#1a2e30', sand: '#2a4040', rock: '#1a2628' },
+    noiseAmplitude: 8,
+    lakes: true,
+    liquid: { color: '#1ad8c8', emissive: '#0ab8a8', emissiveIntensity: 1.3, opacity: 0.85 },
+    lighting: { sunDirection: [0.1, 0.9, -0.3], sunColor: '#8affe8', sunIntensity: 1.3, skyColor: '#3ad8c8', groundColor: '#0a2020', hemiIntensity: 1.3, exposure: 1.18 },
+    sky: { top: '#020a0c', horizon: '#0a3a3a', bottom: '#0a2a2a', sunGlow: '#5affe0', fogColor: '#06201f', fogNear: 50, fogFar: 480, clouds: 0, stars: 0.35 },
+    mountains: { low: '#0a1a1a', mid: '#123030', peak: '#1e4a48' },
+    music: 'music-neon',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['mushroom_tanTall', 'rock_tallE'],
+    scatter: (s) => [
+      rule(['mushroom_redTall', 'mushroom_tanTall', 'mushroom_redGroup'], 520, 2, 200, [5, 12], s + 1, { castShadow: true, tint: '#3affd8', tintAmount: 0.6 }),
+      rule(['mushroom_tan', 'mushroom_tanGroup'], 400, 1, 80, [3, 6], s + 2, { tint: '#c87aff', tintAmount: 0.6 }),
+      rule(TALL_ROCKS, 360, 5, 300, [8, 20], s + 3, { castShadow: true, tint: '#0e1e20', tintAmount: 0.75, avoidWater: false }),
+      rule(['grass_large', 'hanging_moss'], 500, 1, 40, [3, 5], s + 4, { tint: '#2affb8', tintAmount: 0.5 }),
+    ],
+    landmarks: () => [{ type: 'giantMushrooms', params: { count: 4 } }],
+  },
+
+  /** Aurora Pass: a snowy night pass under green and violet curtains of light. */
+  aurora: {
+    id: 'aurora',
+    palette: { grassA: '#c8d8f0', grassB: '#b0c8e8', shoulder: '#a8bcd8', sand: '#d8e4f4', rock: '#5a6a88' },
+    noiseAmplitude: 9,
+    lakes: true,
+    liquid: { color: '#5a8ac8', emissive: '#2a6a8a', emissiveIntensity: 0.3, opacity: 0.95 },
+    lighting: { sunDirection: [0.3, 0.6, -0.6], sunColor: '#b8ffe0', sunIntensity: 1.5, skyColor: '#6ad8b8', groundColor: '#4a5a7a', hemiIntensity: 1.4, exposure: 1.12 },
+    sky: { top: '#040a20', horizon: '#2aff9a', bottom: '#4a6aa8', sunGlow: '#8affc8', fogColor: '#2a4a6a', fogNear: 110, fogFar: 820, clouds: 6, stars: 1 },
+    mountains: { low: '#8aa0c8', mid: '#5a6a98', peak: '#e8f4ff', snow: true },
+    music: 'music-frost',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['rock_largeB'],
+    scatter: (s) => [
+      rule(PINES, 560, 6, 280, [7, 12], s + 1, { castShadow: true, tint: '#e8f4ff', tintAmount: 0.55 }),
+      rule(TALL_ROCKS, 160, 6, 260, [5, 12], s + 2, { castShadow: true, tint: '#a8c8ff', tintAmount: 0.6 }),
+      rule(ROCKS, 160, 3, 160, [2.5, 6], s + 3, { tint: '#e0ecff', tintAmount: 0.6, avoidWater: false }),
+    ],
+  },
+
+  /** Ashfall Wastes: grey ash plains, dead forests and a smoking volcano. */
+  ash: {
+    id: 'ash',
+    palette: { grassA: '#5a5856', grassB: '#6a6664', shoulder: '#4a4846', sand: '#7a7470', rock: '#3a3634' },
+    noiseAmplitude: 7,
+    lakes: true,
+    liquid: { color: '#ff5a1a', emissive: '#ff3a00', emissiveIntensity: 1.6, opacity: 1 },
+    lighting: { sunDirection: [0.5, 0.45, -0.6], sunColor: '#ffb890', sunIntensity: 1.8, skyColor: '#a89890', groundColor: '#3a3030', hemiIntensity: 1.15, exposure: 1.08 },
+    sky: { top: '#3a3436', horizon: '#c8846a', bottom: '#a87a6a', sunGlow: '#ff9a6a', fogColor: '#6a5a56', fogNear: 80, fogFar: 640, clouds: 22 },
+    mountains: { low: '#3a3434', mid: '#4a4040', peak: '#6a5a56' },
+    music: 'music-volcano',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['rock_tallC', 'stump_oldTall'],
+    scatter: (s) => [
+      rule(['tree_thin_dark', 'tree_default_dark', 'tree_tall_dark'], 520, 5, 260, [6, 10], s + 1, { castShadow: true, tint: '#2a2626', tintAmount: 0.75 }),
+      rule(['stump_old', 'stump_oldTall', 'log_large'], 260, 2, 120, [3, 5], s + 2, { tint: '#2a2424', tintAmount: 0.6 }),
+      rule(TALL_ROCKS, 220, 5, 280, [5, 13], s + 3, { castShadow: true, tint: '#4a4442', tintAmount: 0.7, avoidWater: false }),
+    ],
+    landmarks: () => [{ type: 'volcano', params: { distance: 560 } }],
+  },
+
+  /** Typhoon Bay: wind-bent palms, a churning green sea and a lighthouse in the storm. */
+  typhoon: {
+    id: 'typhoon',
+    palette: { grassA: '#3a6a46', grassB: '#4a7a50', shoulder: '#8a8a70', sand: '#a8a088', rock: '#4a5458' },
+    noiseAmplitude: 6,
+    lakes: true,
+    liquid: { color: '#2a6a6a', opacity: 0.95 },
+    lighting: { sunDirection: [-0.3, 0.75, 0.5], sunColor: '#d0dce0', sunIntensity: 1.5, skyColor: '#8a9aa0', groundColor: '#2a3a30', hemiIntensity: 1.35, exposure: 1.08 },
+    sky: { top: '#2a3438', horizon: '#7a8a8a', bottom: '#8a9898', sunGlow: '#c8d4d8', fogColor: '#5a6a6c', fogNear: 70, fogFar: 600, clouds: 44 },
+    mountains: { low: '#2a4a3a', mid: '#3a4a4a', peak: '#5a6a6a' },
+    music: 'music-volcano',
+    halfWidth: 9,
+    hazards: ['rock_largeE', 'rock_largeF'],
+    scatter: (s) => [
+      rule(['tree_palmBend', 'tree_palmDetailedTall', 'tree_palmTall'], 520, 4, 260, [6, 10.5], s + 1, { castShadow: true, tint: '#2a4a3a', tintAmount: 0.3 }),
+      rule(['plant_bushLargeTriangle', 'plant_bushLarge'], 400, 1.5, 50, [3.5, 6], s + 2, { tint: '#2a4a3a', tintAmount: 0.3 }),
+      rule(ROCKS, 200, 4, 180, [2.5, 6], s + 3, { tint: '#4a5458', tintAmount: 0.4, avoidWater: false }),
+    ],
+  },
+
+  /** Sunken Reef: a road along the sea floor — coral, kelp, shafts of blue light. */
+  reef: {
+    id: 'reef',
+    palette: { grassA: '#d8c89a', grassB: '#e0d4a8', shoulder: '#c8b888', sand: '#ead8a8', rock: '#8a7a8a' },
+    noiseAmplitude: 6,
+    lakes: false,
+    lighting: { sunDirection: [0.1, 0.95, -0.2], sunColor: '#a8f0ff', sunIntensity: 2, skyColor: '#3ac8e8', groundColor: '#2a6a7a', hemiIntensity: 1.45, exposure: 1.1 },
+    sky: { top: '#0a3a6a', horizon: '#2aa8c8', bottom: '#1a7a9a', sunGlow: '#c8faff', fogColor: '#1a7a98', fogNear: 50, fogFar: 460, clouds: 0, stars: 0 },
+    mountains: { low: '#1a5a6a', mid: '#2a6a7a', peak: '#3a8a9a' },
+    music: 'music-neon',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['rock_largeC', 'rock_largeD'],
+    scatter: (s) => [
+      rule(['mushroom_redTall', 'mushroom_redGroup', 'mushroom_tanTall'], 420, 2, 180, [4, 9], s + 1, { castShadow: true, tint: '#ff7a6a', tintAmount: 0.55 }),
+      rule(['plant_flatTall', 'grass_large', 'hanging_moss'], 1100, 1, 120, [4, 8], s + 2, { tint: '#2ab87a', tintAmount: 0.55 }),
+      rule(['rock_largeA', 'rock_largeB', 'rock_tallG'], 260, 3, 200, [3, 8], s + 3, { tint: '#c87ad8', tintAmount: 0.45 }),
+      rule(['tree_blocks', 'tree_fat'], 140, 6, 200, [5, 8], s + 4, { tint: '#ffb84a', tintAmount: 0.6 }),
+    ],
+  },
+
+  /** Dusk Skyline: a city at sunset — orange sky, glass towers, the lights coming on. */
+  dusk: {
+    id: 'dusk',
+    palette: { grassA: '#4a5a4a', grassB: '#5a6a52', shoulder: '#4a4a4e', sand: '#7a6a5e', rock: '#4a4a52' },
+    noiseAmplitude: 1,
+    lakes: false,
+    lighting: { sunDirection: [0.85, 0.25, 0.3], sunColor: '#ff9a5a', sunIntensity: 2.2, skyColor: '#ffb08a', groundColor: '#3a2a3a', hemiIntensity: 1.1, exposure: 1.08 },
+    sky: { top: '#2a2a6a', horizon: '#ff8a4a', bottom: '#ffb070', sunGlow: '#ff9a5a', fogColor: '#c87a6a', fogNear: 140, fogFar: 1000, clouds: 14, stars: 0.2 },
+    mountains: null,
+    music: 'music-neon',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['pylon'],
+    scatter: (s) => [rule(['tree_detailed', 'tree_default'], 160, 4, 40, [5, 7], s + 1, { castShadow: true })],
+    landmarks: () => [{ type: 'skyline', params: { count: 220 } }],
+  },
+
+  /** Lunar Base: grey regolith and craters, a black sky and the Earth hanging over the domes. */
+  lunar: {
+    id: 'lunar',
+    palette: { grassA: '#8a8a8c', grassB: '#9a9a9c', shoulder: '#7a7a7c', sand: '#a8a8aa', rock: '#5a5a5e' },
+    noiseAmplitude: 9,
+    lakes: false,
+    lighting: { sunDirection: [-0.6, 0.55, -0.4], sunColor: '#ffffff', sunIntensity: 2.8, skyColor: '#5a6a8a', groundColor: '#3a3a3e', hemiIntensity: 0.9, exposure: 1.08 },
+    sky: { top: '#000004', horizon: '#0a0c18', bottom: '#14161e', sunGlow: '#ffffff', fogColor: '#0e1018', fogNear: 400, fogFar: 1700, clouds: 0, stars: 1 },
+    mountains: { low: '#5a5a5e', mid: '#7a7a7e', peak: '#a8a8ac' },
+    music: 'music-neon',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['rock_largeA', 'rock_largeB'],
+    scatter: (s) => [
+      rule(ROCKS, 420, 3, 300, [2.5, 8], s + 1, { castShadow: true, tint: '#8a8a8e', tintAmount: 0.7 }),
+      rule(TALL_ROCKS, 120, 8, 300, [6, 14], s + 2, { castShadow: true, tint: '#6a6a6e', tintAmount: 0.7 }),
+    ],
+    landmarks: () => [{ type: 'ringPlanet', params: { kind: 'earth' } }],
+  },
+
+  /** Ringed Giant: a road over the rings, a banded gas giant filling the sky. */
+  ringworld: {
+    id: 'ringworld',
+    palette: { grassA: '#10102a', grassB: '#10102a', shoulder: '#10102a', sand: '#10102a', rock: '#10102a' },
+    noiseAmplitude: 0,
+    lakes: false,
+    lighting: { sunDirection: [0.5, 0.7, 0.3], sunColor: '#ffe8c8', sunIntensity: 1.6, skyColor: '#d8a86a', groundColor: '#3a2a1a', hemiIntensity: 1.45, exposure: 1.15 },
+    sky: { top: '#04030a', horizon: '#3a2a1a', bottom: '#1a1208', sunGlow: '#ffc88a', fogColor: '#1a140e', fogNear: 300, fogFar: 1600, clouds: 0, stars: 1 },
+    mountains: null,
+    music: 'music-neon',
+    halfWidth: 9,
+    noCrowd: true,
+    scatter: () => [],
+    landmarks: () => [{ type: 'ringPlanet', params: { kind: 'giant' } }],
+  },
+
+  /** Nebula Drift: violet and teal gas clouds, newborn stars. */
+  nebula: {
+    id: 'nebula',
+    palette: { grassA: '#10102a', grassB: '#10102a', shoulder: '#10102a', sand: '#10102a', rock: '#10102a' },
+    noiseAmplitude: 0,
+    lakes: false,
+    lighting: { sunDirection: [-0.3, 0.8, 0.4], sunColor: '#ffd0ff', sunIntensity: 1.4, skyColor: '#a85aff', groundColor: '#1a3a4a', hemiIntensity: 1.6, exposure: 1.15 },
+    sky: { top: '#0a0220', horizon: '#8a2a8a', bottom: '#1a4a6a', sunGlow: '#ff8aff', fogColor: '#2a0e3a', fogNear: 320, fogFar: 1600, clouds: 0, stars: 1 },
+    mountains: null,
+    music: 'music-neon',
+    halfWidth: 9,
+    noCrowd: true,
+    scatter: () => [],
+    landmarks: () => [{ type: 'prism' }],
+  },
+
+  /** Event Horizon: a black hole and its blazing accretion disk, light bending round it. */
+  blackhole: {
+    id: 'blackhole',
+    palette: { grassA: '#10102a', grassB: '#10102a', shoulder: '#10102a', sand: '#10102a', rock: '#10102a' },
+    noiseAmplitude: 0,
+    lakes: false,
+    lighting: { sunDirection: [0.2, 0.8, -0.5], sunColor: '#ffd8a0', sunIntensity: 1.5, skyColor: '#ff9a4a', groundColor: '#2a1a0a', hemiIntensity: 1.4, exposure: 1.15 },
+    sky: { top: '#000000', horizon: '#2a1006', bottom: '#120804', sunGlow: '#ffb060', fogColor: '#100806', fogNear: 320, fogFar: 1600, clouds: 0, stars: 1 },
+    mountains: null,
+    music: 'music-volcano',
+    halfWidth: 9,
+    noCrowd: true,
+    scatter: () => [],
+    landmarks: () => [{ type: 'blackHole' }],
+  },
+
+  // ================================================================ Wonder Tour
+
+  /** Haunted Manor: a dark manor on a stormy night (the course runs inside it). */
+  manor: {
+    id: 'manor',
+    palette: { grassA: '#2a2430', grassB: '#30283a', shoulder: '#3a2a2a', sand: '#4a3a3a', rock: '#2a2a30' },
+    noiseAmplitude: 0,
+    lakes: false,
+    lighting: { sunDirection: [0.2, 0.9, 0.3], sunColor: '#ffd8a8', sunIntensity: 1.3, skyColor: '#d8b8a0', groundColor: '#3a2420', hemiIntensity: 1.5, exposure: 1.15 },
+    sky: { top: '#06040e', horizon: '#3a2a4a', bottom: '#1a1424', sunGlow: '#c8b8ff', fogColor: '#1a1220', fogNear: 70, fogFar: 520, clouds: 0, stars: 0.4 },
+    mountains: null,
+    music: 'music-neon',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['statue_column'],
+    weather: 'wisps',
+    lightning: true,
+    scatter: () => [],
+  },
+
+  /** Cannon Cove: pirate islands in a turquoise sea at sunset. */
+  cove: {
+    id: 'cove',
+    palette: { grassA: '#6aa84a', grassB: '#8ac05a', shoulder: '#e0c890', sand: '#f0dca8', rock: '#9a8a7a' },
+    noiseAmplitude: 3,
+    lakes: true,
+    liquid: { color: '#1ab8c8', opacity: 0.86 },
+    lighting: { sunDirection: [0.75, 0.38, 0.3], sunColor: '#ffc890', sunIntensity: 2.5, skyColor: '#ffd8b8', groundColor: '#7a8a5a', hemiIntensity: 1.1, exposure: 1.06 },
+    sky: { top: '#3a5aa8', horizon: '#ffb07a', bottom: '#ffd8b0', sunGlow: '#ffb070', fogColor: '#f0c0a0', fogNear: 200, fogFar: 1400, clouds: 18 },
+    mountains: { low: '#4a8a4a', mid: '#6a8a6a', peak: '#9ab09a' },
+    music: 'music-sunny',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['rock_largeE'],
+    scatter: (s) => [
+      rule(PALMS, 520, 4, 220, [6, 10], s + 1, { castShadow: true }),
+      rule(['plant_bushLargeTriangle', 'plant_bushLarge'], 360, 1.5, 50, [3.5, 6], s + 2),
+      rule(['rock_largeE', 'rock_largeF', 'rock_largeA'], 160, 3, 160, [2.5, 6], s + 3, { avoidWater: false }),
+    ],
+  },
+
+  /** Gravity Spire: floating islands in a dawn sky, crystal spires, levitation light. */
+  spire: {
+    id: 'spire',
+    palette: { grassA: '#10102a', grassB: '#10102a', shoulder: '#10102a', sand: '#10102a', rock: '#10102a' },
+    noiseAmplitude: 0,
+    lakes: false,
+    lighting: { sunDirection: [0.6, 0.45, -0.4], sunColor: '#ffd8e8', sunIntensity: 2.2, skyColor: '#d8c8ff', groundColor: '#8a6aa8', hemiIntensity: 1.5, exposure: 1.08 },
+    sky: { top: '#4a5ac8', horizon: '#ffc8e0', bottom: '#ffe8f0', sunGlow: '#fff0f8', fogColor: '#f0d8ec', fogNear: 300, fogFar: 1600, clouds: 0 },
+    mountains: null,
+    music: 'music-sunny',
+    halfWidth: 9,
+    noCrowd: true,
+    weather: 'stardust',
+    scatter: () => [],
+    landmarks: () => [{ type: 'skyIslands' }],
+  },
+
+  /** Waterfall Plunge: a deep green river gorge, falls and spray. */
+  falls: {
+    id: 'falls',
+    palette: { grassA: '#3a8a3a', grassB: '#5aa84a', shoulder: '#6a7a5a', sand: '#a8a07a', rock: '#6a6a6a' },
+    noiseAmplitude: 9,
+    lakes: true,
+    liquid: { color: '#3ab8c8', opacity: 0.86 },
+    lighting: { ...DAY_LIGHT, sunDirection: [-0.3, 0.8, -0.4], sunColor: '#fff8e0', skyColor: '#d8f4e8', groundColor: '#3a6a3a', hemiIntensity: 1.35, exposure: 1.06 },
+    sky: { ...DAY_SKY, top: '#3a9ad8', horizon: '#d8f4f0', bottom: '#eafaf4', fogColor: '#c8e8e0', fogNear: 120, fogFar: 900, clouds: 26 },
+    mountains: { low: '#2a6a3a', mid: '#4a7a5a', peak: '#8aa898' },
+    music: 'music-dunes',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['rock_largeB'],
+    weather: 'mist',
+    scatter: (s) => [
+      rule(['tree_detailed', 'tree_fat', 'tree_oak', 'tree_tall'], 640, 5, 260, [6, 10], s + 1, { castShadow: true, tint: '#2a7a2a', tintAmount: 0.3 }),
+      rule(PALMS, 200, 6, 200, [6, 9], s + 2, { castShadow: true }),
+      rule(['plant_flatTall', 'plant_bushLargeTriangle', 'grass_large'], 800, 1, 50, [3.5, 6], s + 3),
+      rule(TALL_ROCKS, 160, 6, 220, [6, 14], s + 4, { castShadow: true, tint: '#5a6a5a', tintAmount: 0.3, avoidWater: false }),
+    ],
+  },
+
+  /** Giant's Playroom: a giant's house — warm lamplight, polished floorboards. */
+  playroom: {
+    id: 'playroom',
+    palette: { grassA: '#b8804a', grassB: '#a8703e', shoulder: '#c89058', sand: '#d8a870', rock: '#8a5a32' },
+    noiseAmplitude: 0,
+    lakes: false,
+    lighting: { sunDirection: [-0.5, 0.7, 0.4], sunColor: '#ffe0b0', sunIntensity: 2.2, skyColor: '#ffe8c8', groundColor: '#8a5a32', hemiIntensity: 1.3, exposure: 1.06 },
+    sky: { top: '#d8c0a0', horizon: '#f0dcc0', bottom: '#f8ead8', sunGlow: '#fff0c8', fogColor: '#e8d4b8', fogNear: 400, fogFar: 1800, clouds: 0 },
+    mountains: null,
+    music: 'music-menu',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['crop_melon'],
+    weather: 'motes',
+    scatter: () => [],
+    landmarks: () => [{ type: 'giantRoom' }],
+  },
+
+  /** Avalanche Run: a high snowy mountain under a hard blue sky. */
+  avalanche: {
+    id: 'avalanche',
+    palette: { grassA: '#f4f8ff', grassB: '#e4ecf8', shoulder: '#d8e4f4', sand: '#ffffff', rock: '#6a7488' },
+    noiseAmplitude: 10,
+    lakes: false,
+    lighting: { sunDirection: [-0.5, 0.65, -0.4], sunColor: '#ffffff', sunIntensity: 2.6, skyColor: '#c8e0ff', groundColor: '#a8b8d0', hemiIntensity: 1.2, exposure: 0.98 },
+    sky: { top: '#1a5ad8', horizon: '#c8e4ff', bottom: '#f4f8ff', sunGlow: '#ffffff', fogColor: '#dce8f8', fogNear: 160, fogFar: 1300, clouds: 14 },
+    mountains: { low: '#e8f0fa', mid: '#a8b8d0', peak: '#ffffff', snow: true },
+    music: 'music-frost',
+    halfWidth: 9,
+    hazards: ['rock_largeB'],
+    weather: 'snow',
+    scatter: (s) => [
+      rule(PINES, 520, 6, 260, [7, 12], s + 1, { castShadow: true, tint: '#ffffff', tintAmount: 0.45 }),
+      rule(TALL_ROCKS, 160, 8, 300, [6, 14], s + 2, { castShadow: true, tint: '#8a94a8', tintAmount: 0.4 }),
+    ],
+  },
+
+  /** Clockwork Tower: inside a giant clock — brass, steam and ticking. */
+  clocktower: {
+    id: 'clocktower',
+    palette: { grassA: '#3a2a1e', grassB: '#4a3424', shoulder: '#5a4028', sand: '#6a4a30', rock: '#2a2018' },
+    noiseAmplitude: 0,
+    lakes: false,
+    lighting: { sunDirection: [0.1, 0.9, 0.3], sunColor: '#ffd090', sunIntensity: 1.6, skyColor: '#ffc880', groundColor: '#3a2410', hemiIntensity: 1.4, exposure: 1.12 },
+    sky: { top: '#1a120a', horizon: '#5a3a1a', bottom: '#2a1a0a', sunGlow: '#ffb060', fogColor: '#2a1a10', fogNear: 80, fogFar: 600, clouds: 0 },
+    mountains: null,
+    music: 'music-volcano',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['pylon'],
+    weather: 'embers',
+    scatter: () => [],
+  },
+
+  /** Carnival Chaos: a funfair at night — lights, rides, a big top. */
+  carnival: {
+    id: 'carnival',
+    palette: { grassA: '#2a4a2a', grassB: '#355a32', shoulder: '#4a4a3a', sand: '#7a6a4a', rock: '#3a3a3a' },
+    noiseAmplitude: 2,
+    lakes: false,
+    lighting: { sunDirection: [0.3, 0.7, -0.5], sunColor: '#ffd0ff', sunIntensity: 1.4, skyColor: '#a87ad8', groundColor: '#2a2030', hemiIntensity: 1.3, exposure: 1.15 },
+    sky: { top: '#0a0620', horizon: '#4a2a6a', bottom: '#2a1a3a', sunGlow: '#ffb0ff', fogColor: '#1e1430', fogNear: 120, fogFar: 900, clouds: 6, stars: 1 },
+    mountains: null,
+    music: 'music-neon',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['pylon'],
+    weather: 'confetti',
+    scatter: (s) => [rule(['tree_default_dark', 'tree_oak_dark'], 200, 30, 300, [6, 9], s + 1, { castShadow: true })],
+    landmarks: () => [{ type: 'carnival' }],
+  },
+
+  /** Orbital Station: modules strung across space above a blue planet. */
+  station: {
+    id: 'station',
+    palette: { grassA: '#10102a', grassB: '#10102a', shoulder: '#10102a', sand: '#10102a', rock: '#10102a' },
+    noiseAmplitude: 0,
+    lakes: false,
+    lighting: { sunDirection: [0.6, 0.6, 0.3], sunColor: '#ffffff', sunIntensity: 2, skyColor: '#a8c8ff', groundColor: '#2a3a5a', hemiIntensity: 1.5, exposure: 1.1 },
+    sky: { top: '#000208', horizon: '#0a1a3a', bottom: '#06102a', sunGlow: '#ffffff', fogColor: '#060c1a', fogNear: 400, fogFar: 1800, clouds: 0, stars: 1 },
+    mountains: null,
+    music: 'music-neon',
+    halfWidth: 9,
+    noCrowd: true,
+    scatter: () => [],
+    landmarks: () => [{ type: 'ringPlanet', params: { kind: 'earth' } }],
+  },
+
+  /** Deep Mine: underground — rock, timber, lanterns and glowing ore. */
+  mine: {
+    id: 'mine',
+    palette: { grassA: '#3a3028', grassB: '#44382e', shoulder: '#4a3a2e', sand: '#5a4836', rock: '#2a2420' },
+    noiseAmplitude: 8,
+    lakes: false,
+    lighting: { sunDirection: [0.1, 0.95, 0.2], sunColor: '#ffc88a', sunIntensity: 1.2, skyColor: '#d89a6a', groundColor: '#2a1a10', hemiIntensity: 1.5, exposure: 1.18 },
+    sky: { top: '#050302', horizon: '#1a120c', bottom: '#0e0a06', sunGlow: '#ffb070', fogColor: '#120c08', fogNear: 50, fogFar: 420, clouds: 0 },
+    mountains: null,
+    music: 'music-volcano',
+    halfWidth: 9,
+    noCrowd: true,
+    hazards: ['rock_largeA', 'log_stack'],
+    weather: 'dust',
+    scatter: (s) => [rule(TALL_ROCKS, 300, 3, 200, [6, 16], s + 1, { castShadow: true, tint: '#3a3028', tintAmount: 0.6 })],
   },
 };

@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { TrackPath } from '../track/TrackPath';
-import type { MoverDefinition, MoverKind, SegmentKind, StreamDefinition, TrackControlPoint, TrackDefinition } from '../types/track';
+import type { LauncherKind, MoverDefinition, MoverKind, RoomStyle, SegmentKind, StreamDefinition, TrackControlPoint, TrackDefinition } from '../types/track';
 
 /**
  * Course language: a lap written as a sequence of straights and turns, like
@@ -34,6 +34,14 @@ export interface SegFeatures {
   movers?: MoverKind | { kind: MoverKind; n?: number; period?: number };
   /** A lake centred on this segment (radius m; offset = sideways, + right). */
   lake?: { r: number; offset?: number };
+  /** The whole segment is flown: a cannon / lift / geyser catches you at its start and sets you down at its end. */
+  launch?: { kind: LauncherKind; apex?: number; speed?: number };
+  /** Its own gravity (a levitation field). */
+  zone?: { gravity: number };
+  /** Indoors. */
+  room?: RoomStyle;
+  /** A ledge: the road falls away over this short segment (a hole you fly off and land below). */
+  ledge?: boolean;
 }
 
 /** Ramp shapes: length (m), lip height, launch speed, share of the road width, boost pad run-up. */
@@ -183,6 +191,7 @@ export function compileCourse(segs: Seg[], startY = 2, name = 'course'): Compile
       }
     }
     if (seg.kind && seg.kind !== 'ground') cp.kind = seg.kind;
+    else if (seg.launch || seg.ledge) cp.kind = 'void';
     points.push(cp);
   }
 
@@ -253,6 +262,22 @@ export function compileCourse(segs: Seg[], startY = 2, name = 'course'): Compile
           }
         }
         if (seg.movers) placeMovers(def, seg.movers, d0, len, seg.w ?? widthAt(si), si);
+        if (seg.launch) {
+          const SPEED: Record<LauncherKind, number> = { cannon: 34, airlock: 36, rocket: 30, geyser: 28, spring: 28, beam: 24, lift: 22, skilift: 21, elevator: 20 };
+          const APEX: Record<LauncherKind, number> = { cannon: 26, airlock: 18, rocket: 30, geyser: 22, spring: 14, beam: 8, lift: 6, skilift: 10, elevator: 2 };
+          const k = seg.launch.kind;
+          (def.launchers ??= []).push({ distance: d0, length: len, apex: seg.launch.apex ?? APEX[k], speed: seg.launch.speed ?? SPEED[k], kind: k });
+          def.gaps!.push({ distance: d0 + 3, length: Math.max(4, len - 6) });
+        }
+        if (seg.zone) (def.zones ??= []).push({ distance: d0, length: len, gravity: seg.zone.gravity });
+        if (seg.ledge) def.gaps!.push({ distance: d0 + 1, length: Math.max(3, len - 2) });
+        if (seg.room) {
+          // Merge with the previous room of the same style.
+          const rooms = (def.rooms ??= []);
+          const last = rooms[rooms.length - 1];
+          if (last && last.style === seg.room && Math.abs(last.distance + last.length - d0) < 3) last.length = d0 + len - last.distance;
+          else rooms.push({ distance: d0, length: len, style: seg.room });
+        }
         if ('jump' in seg && seg.jump) {
           const shape = JUMP_SHAPES[seg.jump.type ?? 'ramp'];
           // Gap jumps take as much run-up as the straight allows (≥ 40 m to land) so a

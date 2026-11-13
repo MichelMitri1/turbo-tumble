@@ -299,6 +299,52 @@ const STYLES: Record<string, StyleBuilder> = {
     }
     k.g.userData.flames = flames;
   },
+  /** Torii gate: vermilion pillars, a black-capped curved lintel and a tie beam. */
+  torii(k) {
+    const red = TrackMaterials.paint('#d8342a');
+    const black = TrackMaterials.paint('#1e1a1a');
+    for (const s of [-1, 1]) {
+      k.g.add(leg(k, s, 12.5, 1.4, red, true));
+      k.g.add(mesh(new CylinderGeometry(1.05, 1.05, 1.2, 12), black, s * k.span, k.ground[s > 0 ? 0 : 1] + 0.3, 0));
+    }
+    // Tie beam (nuki) and the name plaque.
+    k.g.add(mesh(new BoxGeometry(k.span * 2 + 2.6, 0.9, 0.9), red, 0, 10.2, 0));
+    k.g.add(mesh(new BoxGeometry(1.6, 2.2, 0.35), black, 0, 11.3, 0.4));
+    // Curved top (kasagi): segments rising to the tips.
+    const n = 9;
+    const w = k.span * 2 + 7;
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n - 0.5;
+      const y = 13.2 + t * t * 3.2;
+      const seg = mesh(new BoxGeometry(w / n + 0.12, 1, 1.5), red, t * w, y, 0);
+      seg.rotation.z = -t * 1.25;
+      k.g.add(seg);
+      const cap = mesh(new BoxGeometry(w / n + 0.14, 0.5, 1.9), black, t * w, y + 0.7, 0);
+      cap.rotation.z = -t * 1.25;
+      k.g.add(cap);
+    }
+  },
+  /** Stone lantern pair with a rope of paper lanterns (bamboo grove). */
+  shrine(k) {
+    const stone = TrackMaterials.stone();
+    const glow = TrackMaterials.emissive('#ffcf7a', 1.8);
+    for (const s of [-1, 1]) {
+      const x = s * k.span;
+      const y0 = k.floating ? -2 : k.ground[s > 0 ? 0 : 1];
+      k.g.add(mesh(new BoxGeometry(2.4, 0.8, 2.4), stone, x, y0 + 0.4, 0));
+      k.g.add(mesh(new CylinderGeometry(0.45, 0.6, 4.5, 8), stone, x, y0 + 3, 0));
+      k.g.add(mesh(new BoxGeometry(2, 1.6, 2), glow, x, y0 + 6, 0));
+      k.g.add(mesh(new ConeGeometry(1.9, 1.4, 4), stone, x, y0 + 7.5, 0).rotateY(Math.PI / 4));
+      k.g.add(leg(k, s, 11, 0.6, TrackMaterials.paint('#6a8a3a'), true));
+    }
+    const rope = mesh(new BoxGeometry(k.span * 2, 0.25, 0.25), TrackMaterials.paint('#d8c890'), 0, 10.5, 0);
+    k.g.add(rope);
+    const n = Math.max(4, Math.round(k.span / 2.2));
+    for (let i = 0; i < n; i++) {
+      const x = -k.span + ((i + 0.5) / n) * k.span * 2;
+      k.g.add(mesh(new SphereGeometry(0.7, 10, 8), TrackMaterials.emissive(i % 2 ? '#ff5a3a' : '#ffd84a', 1.4), x, 9.4 - Math.sin(((i + 0.5) / n) * Math.PI) * 1.4, 0));
+    }
+  },
   /** Jungle gate: two crooked trunks bridged by a branch, dripping vines and leaves. */
   vine(k) {
     const bark = TrackMaterials.paint('#5a4630');

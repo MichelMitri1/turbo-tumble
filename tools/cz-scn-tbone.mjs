@@ -1,0 +1,35 @@
+export default async ({ ev, shot, waitFor, sleep }) => {
+  await waitFor(() => window.__cz?.playing, 90000);
+  if (process.env.HIDEHUD) await ev(() => { const st = document.createElement('style'); st.textContent = '.cz-hud, .cz-info, .cz-hint, .cz-toast, .cz-gauge, .cz-help, .cz-back, .cz-ui > *:not(canvas) { visibility: hidden !important }'; document.head.appendChild(st); });
+  await sleep(800);
+  const car = process.env.CAR ?? 'meridian';
+  const target = process.env.TARGET ?? 'kestrel';
+  const kmh = Number(process.env.KMH ?? 65);
+  await ev(async (a) => {
+    const g = window.__cz;
+    if (g.player.spec.id !== a[0]) await g.swapPlayerCar(a[0]);
+    const v = g.player.v;
+    v.repair();
+    v.place(0, 20.1, 40, 0);
+    const t = await g.spawnCar(a[1], '#2b6fd6', 0, 20.2, 0, Math.PI / 2);
+    g.parked.push(t);
+    g.camYaw = 0;
+  }, [car, target]);
+  await sleep(1200);
+  await ev((a) => { const g = window.__cz; g.player.v.launch(a / 3.6); g.orbitYaw = 0.9; g.camPitch = 0.3; g.orbitTimer = 99; g.camDist = 8; }, kmh);
+  await sleep(500);
+  await shot('tbone-0');
+  await ev(() => { window.__cz.physics.timeScale = 0.25; });
+  await sleep(1100);
+  await shot('tbone-1');
+  await sleep(1500);
+  await ev(() => { window.__cz.physics.timeScale = 1; });
+  await sleep(2500);
+  await ev(() => { const g = window.__cz; g.orbitYaw = 2.3; g.camPitch = 0.45; g.camDist = 7; });
+  await sleep(800);
+  await shot('tbone-2');
+  await ev(() => { const g = window.__cz; g.orbitYaw = -0.9; g.camPitch = 0.4; });
+  await sleep(800);
+  await shot('tbone-3');
+  console.log(await ev(() => { const g = window.__cz; return [g.player, ...g.parked].map(c => `${c.spec.id}: ${(c.v.damage/1000).toFixed(1)} kJ, broken ${c.v.brokenBeams}, detached ${c.v.wheels.filter(w=>w.detached).length}`).join(' | '); }));
+};

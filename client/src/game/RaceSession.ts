@@ -334,6 +334,14 @@ export class RaceSession {
       }
       if (ev.driftStageUp) fx.driftStageFlash(k.render.position, ev.driftStageUp);
       if (ev.respawned && k.state.liftTimer <= 0) fx.respawnBeam(k.render.position);
+      if (ev.launched >= 0) {
+        // Launched: a flash ring, sparks and smoke at the mouth.
+        const kind = this.deps.track.def.launchers?.[ev.launched]?.kind;
+        const color = kind === 'geyser' ? '#bff4ff' : kind === 'beam' || kind === 'lift' ? '#c8a0ff' : kind === 'airlock' ? '#8af0ff' : '#ffd23f';
+        fx.ring(k.render.position, 5, color, 0.6);
+        fx.burst(k.render.position, color, 26, 10);
+        if (kind === 'cannon' || kind === 'rocket' || kind === 'airlock') for (let i = 0; i < 3; i++) fx.poof(k.render.position, '#d8d4dc');
+      }
       if (k.view.takeTrick()) {
         fx.trickSparkle(k.render.position);
         this.audio.trick(k.racer.index);

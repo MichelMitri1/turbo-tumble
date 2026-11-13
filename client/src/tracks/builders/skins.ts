@@ -7,6 +7,8 @@ export const THEME_KITS: Record<string, KitId[]> = {
   snow: ['holiday'],
   beach: ['pirate'],
   tropical: ['pirate'],
+  haunted: ['graveyard'],
+  cove: ['pirate'],
 };
 
 /**
@@ -19,4 +21,6 @@ export const HAZARD_SKINS: Record<string, Array<{ kit: KitId; name: string; tall
   snow: [{ kit: 'holiday', name: 'snowman', tall: 1.5 }],
   beach: [{ kit: 'pirate', name: 'barrel' }, { kit: 'pirate', name: 'crate' }],
   tropical: [{ kit: 'pirate', name: 'barrel' }, { kit: 'pirate', name: 'crate' }],
+  haunted: [{ kit: 'graveyard', name: 'gravestone-cross', tall: 1.3 }, { kit: 'graveyard', name: 'pumpkin-carved' }],
+  cove: [{ kit: 'pirate', name: 'barrel' }, { kit: 'pirate', name: 'crate' }],
 };

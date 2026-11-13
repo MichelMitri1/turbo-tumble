@@ -30,6 +30,8 @@ import { buildMarshGraves } from './Marsh';
 import { buildIceSpires } from './Glacier';
 import { buildStormTower } from './Storm';
 import { buildMagmaCore } from './Magma';
+import { buildBlackHole, buildCandy, buildRingPlanet, buildStandingStones } from './WorldTour2';
+import { buildCarnival, buildGiantRoom } from './WonderTour';
 import type { KitId } from '../kits';
 
 export type LandmarkBuilder = (ctx: BuildContext, placement: LandmarkPlacement) => void;
@@ -80,6 +82,12 @@ export const LANDMARKS: Record<string, LandmarkEntry> = {
   iceSpires: { build: buildIceSpires },
   stormTower: { build: buildStormTower },
   magmaCore: { build: buildMagmaCore },
+  ringPlanet: { build: buildRingPlanet },
+  blackHole: { build: buildBlackHole },
+  candy: { build: buildCandy },
+  standingStones: { build: buildStandingStones },
+  giantRoom: { build: buildGiantRoom },
+  carnival: { build: buildCarnival },
 };
 
 export function getLandmark(type: string): LandmarkEntry {

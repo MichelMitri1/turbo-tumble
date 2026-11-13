@@ -16,6 +16,8 @@ export interface FrameEvents {
   driftStageUp: number;
   miniTurbo: number;
   hit: HitKind | null;
+  /** Caught by a launcher (index), -1 if not. */
+  launched: number;
 }
 
 /**
@@ -23,7 +25,7 @@ export interface FrameEvents {
  * rendering and collects per-frame events for camera / VFX / HUD.
  */
 export class KartEntity {
-  readonly frameEvents: FrameEvents = { landed: 0, wallHit: 0, hopped: false, respawned: false, driftStarted: false, driftStageUp: 0, miniTurbo: 0, hit: null };
+  readonly frameEvents: FrameEvents = { landed: 0, wallHit: 0, hopped: false, respawned: false, driftStarted: false, driftStageUp: 0, miniTurbo: 0, hit: null, launched: -1 };
   readonly render: KartRenderState = {
     position: new Vector3(),
     quaternion: new Quaternion(),
@@ -82,6 +84,7 @@ export class KartEntity {
     fe.driftStageUp = Math.max(fe.driftStageUp, ev.driftStageUp);
     fe.miniTurbo = Math.max(fe.miniTurbo, ev.miniTurbo);
     fe.hit = ev.hit ?? fe.hit;
+    if (ev.launched >= 0) fe.launched = ev.launched;
     // A teleport must not be interpolated across.
     if (ev.respawned) this.beforeTick();
   }
@@ -124,6 +127,7 @@ export class KartEntity {
     fe.driftStageUp = 0;
     fe.miniTurbo = 0;
     fe.hit = null;
+    fe.launched = -1;
   }
 
   /** Build interpolated render/camera state for blend factor `alpha` (0..1). */

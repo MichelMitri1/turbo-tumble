@@ -1,3 +1,4 @@
+import { weatherFocus } from '../tracks/Weather';
 import { Group, PerspectiveCamera, Scene } from 'three';
 import type { PhysicsWorld } from '@shared/physics/PhysicsWorld';
 import { initPhysics } from '@shared/physics/PhysicsWorld';
@@ -585,6 +586,7 @@ export class Game {
     }
     this.session.render(this.loop.paused ? 1 : alpha, dt);
     this.fx.update(dt);
+    weatherFocus.camera = this.session.views[0]?.camera ?? null;
     this.track.update(dt, this.time, this.session.race.time);
     this.world.lighting.fit(this.session.focusPoints());
     this.renderer.render(this.scene, this.session.views);

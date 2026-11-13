@@ -1,4 +1,4 @@
-import type { HillDefinition, LakeDefinition, LandmarkPlacement, PropPlacement, RoadStyle, ScatterRule, ShortcutDefinition, TrackDefinition, TrackDifficulty } from '../types/track';
+import type { HillDefinition, LakeDefinition, LandmarkPlacement, PropPlacement, RoadStyle, ScatterRule, ShortcutDefinition, TrackDefinition, TrackDifficulty, TrackPhysics, WeatherKind } from '../types/track';
 import { SeededRandom } from '../math/random';
 import { TrackPath } from '../track/TrackPath';
 import { computeRacingLine } from '../track/RacingLine';
@@ -44,6 +44,19 @@ export interface CourseSpec {
   sea?: 'north' | 'south' | 'east' | 'west';
   /** Extra scatter on top of the theme's (seeded from the course seed). */
   scatter?: (seed: number) => ScatterRule[];
+  /** How it drives: gravity, road grip, top speed (multipliers). */
+  physics?: TrackPhysics;
+  /** Atmosphere particles round the camera (theme default otherwise), storm flashes. */
+  weather?: WeatherKind | null;
+  lightning?: boolean;
+  /** Road half-width and banking (degrees on the tightest bends) for this course. */
+  halfWidth?: number;
+  bank?: number;
+  /** Rock walls rising either side of the road (a slot canyon / a gorge). */
+  canyon?: { height: number; offset: number };
+  /** One big mountain in the middle of the lap (or none of the far ring). */
+  centrePeak?: { height: number; radius: number };
+  mountains?: boolean;
 }
 
 /**
@@ -61,9 +74,31 @@ export function defineCourse(spec: CourseSpec): TrackDefinition {
   const extent = Math.max(b.maxX - b.minX, b.maxZ - b.minZ);
   const size = Math.max(1000, Math.ceil((extent + 600) / 50) * 50);
   // Floating roads have their rail right at the edge: give them a little more room.
-  const halfWidth = WIDTH[spec.difficulty] + (spec.space ? 1.2 : 0);
+  const halfWidth = spec.halfWidth ?? WIDTH[spec.difficulty] + (spec.space ? 1.2 : 0);
 
   const hills: HillDefinition[] = [...(spec.hills ?? []), ...(spec.space ? [] : course.hills)];
+  if (spec.canyon && !spec.space) {
+    // Walls of rock both sides: a chain of steep hills just beyond the road's edge,
+    // skipped where they'd sit on another part of the lap.
+    const pts = course.points;
+    const near = (x: number, z: number, r: number): boolean => pts.some((q) => Math.hypot(q.pos[0] - x, q.pos[2] - z) < r);
+    for (let i = 0; i < pts.length; i += 2) {
+      const a = pts[i]!.pos;
+      const b = pts[(i + 1) % pts.length]!.pos;
+      const dx = b[0] - a[0];
+      const dz = b[2] - a[2];
+      const l = Math.hypot(dx, dz) || 1;
+      for (const side of [-1, 1]) {
+        const x = a[0] + (-dz / l) * side * (halfWidth + spec.canyon.offset);
+        const z = a[2] + (dx / l) * side * (halfWidth + spec.canyon.offset);
+        if (near(x, z, halfWidth + spec.canyon.offset - 4)) continue;
+        hills.push({ x, z, radius: spec.canyon.offset * 0.9, height: a[1] + spec.canyon.height * rng.range(0.75, 1.15) });
+      }
+    }
+  }
+  if (spec.centrePeak && !spec.space) {
+    hills.push({ x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2, radius: spec.centrePeak.radius, height: spec.centrePeak.height });
+  }
   if (!spec.space) {
     for (let i = 0; i < 7; i++) {
       const a = (i / 7) * Math.PI * 2 + rng.range(-0.3, 0.3);
@@ -93,7 +128,7 @@ export function defineCourse(spec: CourseSpec): TrackDefinition {
             { type: 'pitRow', anchor: { distance: 40, side: 'right', wallOffset: 4, length: 34 } },
           ];
   const scenery: LandmarkPlacement[] = [];
-  if (theme.mountains && !spec.space) scenery.push({ type: 'mountains', params: { radius: Math.max(760, extent / 2 + 420), count: 34, low: theme.mountains.low, mid: theme.mountains.mid, peak: theme.mountains.peak, snow: Boolean(theme.mountains.snow) } });
+  if (theme.mountains && !spec.space && spec.mountains !== false) scenery.push({ type: 'mountains', params: { radius: Math.max(760, extent / 2 + 420), count: 34, low: theme.mountains.low, mid: theme.mountains.mid, peak: theme.mountains.peak, snow: Boolean(theme.mountains.snow) } });
   if (theme.sky.clouds > 0) scenery.push(spec.space ? { type: 'clouds', params: { minY: b.minY - 140, maxY: b.minY - 40 } } : { type: 'clouds' });
 
   const def: TrackDefinition = {
@@ -104,7 +139,10 @@ export function defineCourse(spec: CourseSpec): TrackDefinition {
     difficulty: spec.difficulty,
     ...(spec.roadStyle ? { roadStyle: spec.roadStyle } : {}),
     ...(spec.space ? { space: true } : {}),
-    path: { points: course.points, defaultHalfWidth: halfWidth, defaultShoulder: spec.difficulty === 'hard' ? 4 : 6, sampleSpacing: 2, autoBankDeg: 7, curbWidth: 1.4 },
+    path: { points: course.points, defaultHalfWidth: halfWidth, defaultShoulder: spec.difficulty === 'hard' ? 4 : 6, sampleSpacing: 2, autoBankDeg: spec.bank ?? 7, curbWidth: 1.4 },
+    ...(spec.physics ? { physics: spec.physics } : {}),
+    ...((spec.weather === undefined ? theme.weather : spec.weather) ? { weather: (spec.weather === undefined ? theme.weather : spec.weather)! } : {}),
+    ...(spec.lightning ?? theme.lightning ? { lightning: true } : {}),
     startDistance: course.startDistance,
     spawnGrid: { firstRowOffset: 7, rowSpacing: 7.5, columns: [-3.6, 3.6], stagger: 3.2 },
     checkpointCount: Math.max(16, Math.round(course.length / 90)),
@@ -154,6 +192,9 @@ export function defineCourse(spec: CourseSpec): TrackDefinition {
     ),
   };
   course.resolve(def);
+  // Under other gravity, gap ramps launch so the landing stays put (the flight just hangs longer / drops faster).
+  const g = spec.physics?.gravity;
+  if (g && g !== 1) for (const j of def.jumps) if (def.gaps!.some((gp) => Math.abs(gp.distance - (j.distance + j.length + 2)) < 1)) j.launchSpeed = Math.round(j.launchSpeed * Math.sqrt(g) * 10) / 10;
   // Road obstacles wear the theme (pumpkins on the farm, columns in the ruins…).
   if (theme.hazards) def.hazards.forEach((h, i) => (h.model = theme.hazards![i % theme.hazards!.length]!));
 

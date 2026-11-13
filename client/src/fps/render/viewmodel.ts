@@ -162,8 +162,10 @@ export class ViewModel {
         if (m.isMesh && !m.geometry.userData.cached) own.push(m.geometry);
       });
     const gripY = b.min.y + (b.max.y - b.min.y) * 0.25;
-    // Where the sight is relative to the grip (holder space).
-    const sy = (sightY - gripY) * s;
+    // These solid low-poly iron sights have no usable notch through the receiver. Keep the
+    // aim ray just above the tallest geometry; the old estimated line ran inside the gun.
+    // Attached optics still align their lens/reticle with the centre of the screen.
+    const sy = att.optic === 'iron' && !def.scoped ? (b.max.y - gripY) * s + 0.012 : (sightY - gripY) * s;
     const sz = (sightX - gripX) * s;
     // Far enough out that the gun sits low in the frame; the ACOG comes closer so you look through it.
     const ads = new THREE.Vector3(0, -sy, (att.optic === 'acog' && !def.scoped ? -0.3 : -0.42) + sz * 0.5);

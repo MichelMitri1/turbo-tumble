@@ -3,55 +3,114 @@ import { armJoints, type LiveArm, type V3 } from '../sim/arm';
 import type { Hand } from './swing';
 
 /**
- * Camera-estimated racket arm → the player's arm (motion play).
+ * Your real racket arm → the player's arm, 1:1 (motion play).
  *
- * Accuracy: the pose model's 2D image points are far more precise than its 3D guess, so each arm
- * segment's direction takes its across/up components from the image (scaled to metres by your torso)
- * and only its depth from your arm's known length (√(L² − 2D²)), the model choosing in front or behind.
- * The racket's angle comes from the hand tracker (21 points: the knuckles fix the hand's orientation
- * even round a grip), through a per-player calibration (hold the racket straight up once).
+ * Silky: every joint runs through a constant-velocity Kalman filter (position + velocity — the
+ * standard for tracking moving things). Noise averages away when you hold still, a fast swing is
+ * followed without lag, a frame with a jump no arm could make is down-weighted instead of believed,
+ * and the arm is evaluated at the exact moment each display frame is drawn — carried forward over
+ * the camera's lag by the filters' own velocities — so it glides between camera frames.
  *
- * Clean + responsive: One Euro filters (still when you're still, no lag when you swing), velocities
- * on the camera's own frame clock, and a short prediction that covers the camera's lag and draws the
- * arm smoothly between camera frames. Racket rotation uses quaternion smoothing without prediction.
+ * Accurate: the pose model's 2D image points are far more precise than its 3D guess, so each arm
+ * segment's across / up comes from the image (scaled to metres by your torso) and its depth from your
+ * arm's length, blended continuously with the model's depth (no in-front / behind flips).
+ *
+ * The racket is a rigid rotation (quaternion, slerp-smoothed): from the hand tracker (21 points — the
+ * knuckles fix the hand's orientation round a grip) through a per-player calibration, rejecting
+ * one-frame flips. When the hand drops out (motion blur mid-swing), the racket keeps its last angle
+ * relative to your forearm and swings with it, so it never freezes or snaps.
  */
 
-/** One Euro filter (Casiez et al. 2012). */
-class OneEuro {
-  private x: number | null = null;
-  private dx = 0;
+/** Constant-velocity Kalman filter for one coordinate (white-noise acceleration). */
+class Kf {
+  x = 0;
+  v = 0;
+  private p00 = 1;
+  private p01 = 0;
+  private p11 = 1;
+  t = 0;
+  live = false;
+  private outliers = 0;
+  private surprise = 0;
   constructor(
-    public minCutoff: number,
-    public beta: number,
-    private readonly dCutoff = 1.2,
+    public q: number,
+    private readonly r0: number,
+    /** Gate (σ²) beyond which a lone frame is skipped; may sudden moves open the filter up? */
+    private readonly gate = 16,
+    private readonly maneuver = true,
   ) {}
-  private static alpha(cutoff: number, dt: number): number {
-    const tau = 1 / (2 * Math.PI * cutoff);
-    return 1 / (1 + tau / dt);
-  }
-  filter(v: number, dt: number): number {
-    if (this.x === null) {
-      this.x = v;
-      return v;
+
+  update(z: number, t: number, conf = 1): void {
+    if (!this.live) {
+      this.x = z;
+      this.v = 0;
+      this.p00 = this.r0;
+      this.p01 = 0;
+      this.p11 = this.q * 0.002;
+      this.t = t;
+      this.live = true;
+      return;
     }
-    const d = (v - this.x) / dt;
-    this.dx += (d - this.dx) * OneEuro.alpha(this.dCutoff, dt);
-    this.x += (v - this.x) * OneEuro.alpha(this.minCutoff + this.beta * Math.abs(this.dx), dt);
-    return this.x;
+    const dt = Math.max(1e-3, Math.min(0.25, t - this.t));
+    this.t = t;
+    this.x += this.v * dt;
+    const q = this.q;
+    const dt2 = dt * dt;
+    this.p00 += dt * (2 * this.p01 + dt * this.p11) + (q * dt2 * dt2) / 4;
+    this.p01 += dt * this.p11 + (q * dt2 * dt) / 2;
+    this.p11 += q * dt2;
+    // Robust: a lone wild frame (a jump no arm could make) is skipped; a real sudden move — the same
+    // surprise again, or a moderate one — opens the filter up so it catches up at once (maneuver).
+    let r = this.r0 / Math.max(0.05, conf * conf);
+    const y = z - this.x;
+    let s = this.p00 + r;
+    const d2 = (y * y) / s;
+    if (d2 > this.gate && this.outliers < 1) {
+      this.outliers++;
+      this.surprise = Math.sign(y);
+      return;
+    }
+    this.outliers = 0;
+    if (d2 > 6) {
+      if (this.maneuver && this.surprise === Math.sign(y)) {
+        // Two surprised frames in a row, the same way: you really moved — open the filter up.
+        const f = Math.min(12, d2 / 6);
+        this.p00 *= f;
+        this.p01 *= f;
+        this.p11 *= f;
+      } else r *= d2 / 3; // one surprising frame: believe it less (Huber)
+      s = this.p00 + r;
+    }
+    this.surprise = d2 > 6 ? Math.sign(y) : 0;
+    const k0 = this.p00 / s;
+    const k1 = this.p01 / s;
+    this.x += k0 * y;
+    this.v += k1 * y;
+    const p00 = this.p00;
+    const p01 = this.p01;
+    this.p00 -= k0 * p00;
+    this.p01 -= k0 * p01;
+    this.p11 -= k1 * p01;
+  }
+
+  /** The value at time t, carried forward by the velocity (at most `cap` seconds past the last frame). */
+  at(t: number, cap: number): number {
+    return this.x + this.v * Math.max(0, Math.min(cap, t - this.t));
   }
 }
 
 export type Smoothing = 'responsive' | 'balanced' | 'smooth';
-/** Tuning hook (tools): override a preset. */
-export function tunePreset(s: Smoothing, v: Partial<{ min: number; beta: number; lead: number; rate: number }>): void {
+/** q: how fast the filters believe you can accelerate; lead: share of the lag predicted; rot: racket smoothing (Hz). */
+const PRESET: Record<Smoothing, { q: number; lead: number; rot: number }> = {
+  // Tuned on a synthetic benchmark (arm circles, camera noise, glitch frames, 50 ms lag).
+  responsive: { q: 1.5, lead: 0.9, rot: 9 },
+  balanced: { q: 1, lead: 0.8, rot: 6 },
+  smooth: { q: 0.5, lead: 0.8, rot: 3.5 },
+};
+/** Tuning hook (benchmarks): override a preset. */
+export function tunePreset(s: Smoothing, v: Partial<{ q: number; lead: number; rot: number }>): void {
   Object.assign(PRESET[s], v);
 }
-const PRESET: Record<Smoothing, { min: number; beta: number; lead: number; rate: number }> = {
-  // Tuned with a synthetic benchmark (circles + camera noise + lag): error vs the real arm, moving / still.
-  responsive: { min: 1.2, beta: 28, lead: 1.15, rate: 0.85 },
-  balanced: { min: 1.4, beta: 18, lead: 1.0, rate: 0.8 },
-  smooth: { min: 0.9, beta: 10, lead: 0.8, rate: 0.7 },
-};
 
 /** The racket in the hand's own frame (from calibration): shaft and face normal. */
 export interface RacketCal {
@@ -78,242 +137,315 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const mix = (...terms: Array<[V3, number]>): V3 => terms.reduce<V3>((s, [v, k]) => [s[0] + v[0] * k, s[1] + v[1] * k, s[2] + v[2] * k], [0, 0, 0]);
 const ok = (v: V3) => Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]);
+const smoothstep = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/** A rotation from its y (shaft) and z (face normal) axes. */
+const quatOf = (dir: V3, normal: V3): Quaternion => new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(new Vector3(...cross(dir, normal)), new Vector3(...dir), new Vector3(...normal)));
+const axis = (q: Quaternion, x: number, y: number, z: number): V3 => new Vector3(x, y, z).applyQuaternion(q).toArray() as V3;
 
 /** Pose landmarks used (left, right). */
 const SH = [11, 12];
 const EL = [13, 14];
 const WR = [15, 16];
 
-interface Sample {
+/** Image coords (height = 1): steady-motion process noise (sudden moves open the filter up); landmark noise ~0.004. */
+const Q_IMG = 32;
+const R_IMG = 0.004 ** 2;
+/** Model depth (m): noisier. */
+const Q_Z = 5;
+const R_Z = 0.05 ** 2;
+
+/** A joint: image x, image y, model depth — each filtered. */
+class Joint {
+  readonly x: Kf;
+  readonly y: Kf;
+  readonly z: Kf;
+  constructor(qs: number) {
+    this.x = new Kf(Q_IMG * qs, R_IMG);
+    this.y = new Kf(Q_IMG * qs, R_IMG);
+    // The model's depth is its least reliable output: gated hard, never trusted to jump.
+    this.z = new Kf(Q_Z * qs, R_Z, 9, false);
+  }
+  update(x: number, y: number, z: number, t: number, conf: number): void {
+    this.x.update(x, t, conf);
+    this.y.update(y, t, conf);
+    this.z.update(z, t, conf);
+  }
+  set q(qs: number) {
+    this.x.q = this.y.q = Q_IMG * qs;
+    this.z.q = Q_Z * qs;
+  }
+  get live(): boolean {
+    return this.x.live;
+  }
+  /**
+   * The joint at time t. Carried forward by its velocity only as much as it's really moving: a
+   * still arm's velocity is mostly noise, and extrapolating noise is jitter.
+   */
+  at(t: number, cap: number): V3 {
+    const sp = Math.hypot(this.x.v, this.y.v);
+    const c = cap * smoothstep(0.06, 0.45, sp);
+    return [this.x.at(t, c), this.y.at(t, c), this.z.at(t, c)];
+  }
+}
+
+interface Geometry {
   yaw: number;
   upper: V3;
   fore: V3;
-  dir: V3;
-  normal: V3;
 }
 
 export class ArmTracker {
   hand: Hand = 'right';
-  smoothing: Smoothing = 'balanced';
+  private smoothingV: Smoothing = 'balanced';
   /** Calibrated racket-in-hand (null = a typical padel grip). */
   cal: RacketCal | null = null;
   /** Pipeline lag estimate (s): detection + half a frame + display. */
   latency = 0.05;
-  /** Is the hand tracker seeing the racket hand? */
+  /** Is the hand tracker seeing the racket hand (reliably, right now)? */
   handSeen = false;
   /** For the preview: the racket line in image coords (wrist → tip), or null. */
   racket2d: [number, number, number, number] | null = null;
 
-  private readonly f = new Map<string, OneEuro>();
-  private lastT = 0;
-  private seenAt = 0;
-  private arrival = 0;
+  private joints = new Map<string, Joint>();
   private k = 0;
   private lu = 0;
   private lf = 0;
-  private signU = 1;
-  private signF = 1;
-  private s: Sample | null = null;
-  private ds: Sample = { yaw: 0, upper: [0, 0, 0], fore: [0, 0, 0], dir: [0, 0, 0], normal: [0, 0, 0] };
+  /** Camera clock → performance.now (ms): frame time × 1000 + offset ≈ when it reached us. */
+  private clockOff: number | null = null;
+  private lastT = 0;
+  private seenAt = 0;
+  private handAt = 0;
   private prevHead: V3 | null = null;
+  private prevHeadT = 0;
   private vel: V3 = [0, 0, 0];
   private basis: [V3, V3, V3] | null = null;
+  /** The racket's rotation (smoothed), the geometry it was set at, and its pose relative to the forearm. */
   private rotation: Quaternion | null = null;
+  private rotGeo: Geometry | null = null;
   private candidate: Quaternion | null = null;
-  private handAt = 0;
+  private rel: Quaternion | null = null;
+  private relAt = 0;
   private calib: { until: number; started: number; last: number; dir: V3; normal: V3; n: number; done: (ok: boolean) => void } | null = null;
 
-  private filt(key: string, v: number, dt: number, kind: 'img' | 'z' | 'vec'): number {
-    const p = PRESET[this.smoothing];
-    let fl = this.f.get(key);
-    const min = kind === 'z' ? p.min * 0.6 : p.min;
-    const beta = kind === 'img' ? p.beta : kind === 'z' ? p.beta * 0.35 : p.beta * 0.22;
-    if (!fl) this.f.set(key, (fl = new OneEuro(min, beta)));
-    fl.minCutoff = min;
-    fl.beta = beta;
-    return fl.filter(v, dt);
+  get smoothing(): Smoothing {
+    return this.smoothingV;
+  }
+  set smoothing(s: Smoothing) {
+    this.smoothingV = s;
+    for (const j of this.joints.values()) j.q = PRESET[s].q;
+  }
+
+  private joint(key: string): Joint {
+    let j = this.joints.get(key);
+    if (!j) this.joints.set(key, (j = new Joint(PRESET[this.smoothingV].q)));
+    return j;
   }
 
   /** One camera frame: t = frame time (s, camera clock), arrival = when it got to us (ms, performance.now). */
   feed(t: number, arrival: number, aspect: number, pose: PoseIn, handLm: HandIn | null): void {
     if (!Number.isFinite(t) || !Number.isFinite(aspect) || aspect <= 0) return;
     if (this.lastT && t <= this.lastT) return;
-    if (this.lastT && t - this.lastT > 0.25) this.reset();
-    const dt = this.lastT && t > this.lastT ? Math.min(0.2, t - this.lastT) : 1 / 30;
+    if (this.lastT && t - this.lastT > 0.3) this.reset();
+    const dt = this.lastT ? t - this.lastT : 1 / 30;
     this.lastT = t;
+    // Map the camera clock onto ours (the least-delayed arrival wins; a slow upward drift follows clock skew).
+    const off = arrival - t * 1000;
+    this.clockOff = this.clockOff === null ? off : Math.min(this.clockOff + dt * 20, off);
     const side = this.hand === 'left' ? 0 : 1;
-    const img = (i: number, key: string): [number, number] | null => {
-      if (!(pose.image[i * 4 + 3]! >= 0.5) ||
-          !ok([pose.image[i * 4]!, pose.image[i * 4 + 1]!, pose.world[i * 4 + 2]!]) ||
-          !ok(w3(i))) return null;
-      return [this.filt(`${key}x`, pose.image[i * 4]! * aspect, dt, 'img'), this.filt(`${key}y`, pose.image[i * 4 + 1]!, dt, 'img')];
-    };
-    const wz = (i: number, key: string) => this.filt(`${key}z`, pose.world[i * 4 + 2]!, dt, 'z');
     const w3 = (i: number): V3 => [pose.world[i * 4]!, pose.world[i * 4 + 1]!, pose.world[i * 4 + 2]!];
-    const sh = img(SH[side]!, 'sh');
-    const osh = img(SH[1 - side]!, 'osh');
-    const el = img(EL[side]!, 'el');
-    const wr = img(WR[side]!, 'wr');
-    if (!sh || !osh || !el || !wr) {
-      this.stale(t);
+    const put = (i: number, key: string) => {
+      const vis = pose.image[i * 4 + 3]!;
+      const p: V3 = [pose.image[i * 4]! * aspect, pose.image[i * 4 + 1]!, pose.world[i * 4 + 2]!];
+      if (!(vis >= 0.3) || !ok(p)) return false;
+      this.joint(key).update(p[0], p[1], p[2], t, Math.min(1, vis * 1.1));
+      return true;
+    };
+    const okArm = [put(SH[side]!, 'sh'), put(SH[1 - side]!, 'osh'), put(EL[side]!, 'el'), put(WR[side]!, 'wr')].every(Boolean);
+    if (!okArm) {
+      this.handSeen = false;
+      if (t - this.seenAt > 0.5) this.reset();
       return;
     }
-    const zs = wz(SH[side]!, 'sh');
-    const zo = wz(SH[1 - side]!, 'osh');
-    const ze = wz(EL[side]!, 'el');
-    const zw = wz(WR[side]!, 'wr');
-    // Metres per image unit, from the torso (shoulders → hips: upright, so barely foreshortened).
-    const hl = pose.image[23 * 4 + 3]! > 0.3 && pose.image[24 * 4 + 3]! > 0.3;
-    if (hl) {
+    this.seenAt = t;
+    // Metres per image unit, from the torso (upright, so barely foreshortened).
+    if (pose.image[23 * 4 + 3]! > 0.3 && pose.image[24 * 4 + 3]! > 0.3) {
       const im = (i: number) => [pose.image[i * 4]! * aspect, pose.image[i * 4 + 1]!] as const;
-      const midI = (a: number, b: number) => [(im(a)[0] + im(b)[0]) / 2, (im(a)[1] + im(b)[1]) / 2];
-      const [sx, sy] = midI(11, 12);
-      const [hx, hy] = midI(23, 24);
-      const imgT = Math.hypot(sx! - hx!, sy! - hy!);
-      const wm = (a: number, b: number): V3 => {
-        const p = w3(a);
-        const q = w3(b);
-        return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
-      };
-      const worldT = len(sub(wm(11, 12), wm(23, 24)));
-      if (imgT > 0.05 && worldT > 0.2) this.k = this.k ? this.k + (worldT / imgT - this.k) * 0.04 : worldT / imgT;
+      const imgT = Math.hypot((im(11)[0] + im(12)[0] - im(23)[0] - im(24)[0]) / 2, (im(11)[1] + im(12)[1] - im(23)[1] - im(24)[1]) / 2);
+      const mid = (a: number, b: number): V3 => mix([w3(a), 0.5], [w3(b), 0.5]);
+      const worldT = len(sub(mid(11, 12), mid(23, 24)));
+      if (imgT > 0.05 && worldT > 0.2 && Number.isFinite(worldT)) this.k = this.k ? this.k + (worldT / imgT - this.k) * 0.03 : worldT / imgT;
     }
-    if (!this.k) {
-      this.stale(t);
-      return;
+    if (!this.k) return;
+    // Arm segment lengths (m): the model's 3D lengths, never shorter than what the image shows.
+    // (From the filtered joints: one bad frame mustn't stretch the arm.)
+    const flat = (a: string, b: string) => {
+      const p = this.joint(a);
+      const q = this.joint(b);
+      return Math.hypot(q.x.x - p.x.x, q.y.x - p.y.x) * this.k;
+    };
+    const learn = (L: number, world: number, fl: number) => {
+      const target = Number.isFinite(world) ? Math.max(world, fl) : fl;
+      return L ? L + (target - L) * (fl > L ? 0.15 : 0.02) : target;
+    };
+    const wu = len(sub(w3(EL[side]!), w3(SH[side]!)));
+    const wf = len(sub(w3(WR[side]!), w3(EL[side]!)));
+    // The model's 3D lengths jitter frame to frame too: ignore wild ones.
+    this.lu = learn(this.lu, this.lu && Math.abs(wu - this.lu) > 0.12 ? this.lu : wu, flat('sh', 'el'));
+    this.lf = learn(this.lf, this.lf && Math.abs(wf - this.lf) > 0.12 ? this.lf : wf, flat('el', 'wr'));
+    const g = this.geometry(t, 0);
+    if (!g) return;
+    this.seq++;
+    this.racketFrom(g, handLm, t, dt, arrival);
+    // The racket head's velocity (on the player's arm: what hits the ball), at frame times.
+    const arm = this.armAt(t, 0);
+    if (arm) {
+      const head = armJoints(arm).head;
+      if (this.prevHead && t > this.prevHeadT) {
+        const v = sub(head, this.prevHead).map((x) => x / (t - this.prevHeadT)) as V3;
+        this.vel = [0, 1, 2].map((i) => this.vel[i]! + (v[i]! - this.vel[i]!) * 0.75) as V3;
+      }
+      this.prevHead = head;
+      this.prevHeadT = t;
+      const wr = this.joint('wr');
+      const tipLen = 0.45 / this.k;
+      this.racket2d = [wr.x.x / aspect, wr.y.x, (wr.x.x - arm.dir[0] * tipLen) / aspect, wr.y.x - arm.dir[1] * tipLen];
     }
-    const k = this.k;
-    // Image → body frame (metres): your right is image −x, up is −y; depth from the model (towards you = −z).
-    const d2 = (a: [number, number], b: [number, number]): [number, number] => [-(b[0] - a[0]) * k, -(b[1] - a[1]) * k];
-    // Segment lengths: the model's 3D lengths, never shorter than what the image shows.
-    const segLen = (L: number, world: number, flat: number) => {
-      const target = Math.max(world, flat);
-      return L ? L + (target - L) * (flat > L ? 0.3 : 0.03) : target;
-    };
-    const uFlat = d2(sh, el);
-    const fFlat = d2(el, wr);
-    this.lu = segLen(this.lu, len(sub(w3(EL[side]!), w3(SH[side]!))), Math.hypot(...uFlat));
-    this.lf = segLen(this.lf, len(sub(w3(WR[side]!), w3(EL[side]!))), Math.hypot(...fFlat));
-    const seg = (flat: [number, number], L: number, dzModel: number, which: 'u' | 'f'): V3 => {
-      const m2 = flat[0] * flat[0] + flat[1] * flat[1];
-      const mag = Math.sqrt(Math.max(0, L * L - m2));
-      // In front or behind: the model decides, with hysteresis so it doesn't flicker.
-      let sign = which === 'u' ? this.signU : this.signF;
-      if (dzModel > 0.12 * L) sign = 1;
-      else if (dzModel < -0.12 * L) sign = -1;
-      if (which === 'u') this.signU = sign;
-      else this.signF = sign;
-      const depth = 0.75 * sign * mag + 0.25 * Math.max(-L, Math.min(L, dzModel));
-      return unit([flat[0], flat[1], this.filt(`${which}Depth`, depth, dt, 'z')]);
-    };
-    const upper = seg(uFlat, this.lu, -(ze - zs), 'u');
-    const fore = seg(fFlat, this.lf, -(zw - ze), 'f');
-    // Shoulder turn: across (from the image) vs depth (from the model) of the shoulder line.
-    const L = side === 1 ? osh : sh;
-    const R = side === 1 ? sh : osh;
-    const zL = side === 1 ? zo : zs;
-    const zR = side === 1 ? zs : zo;
-    const across = -(R[0] - L[0]) * k;
-    const yaw = Math.max(-1.1, Math.min(1.1, Math.atan2(zR - zL, Math.max(0.05, across))));
-    // A palm frame is usable only when its two measured axes are non-degenerate.
-    this.handSeen = false;
+  }
+
+  /** The racket's rotation this frame: the hand tracker's, or the forearm's carried with the last relative angle. */
+  private racketFrom(g: Geometry, handLm: HandIn | null, t: number, dt: number, arrival: number): void {
+    const qFore = foreQuat(g);
+    let target: Quaternion | null = null;
+    let reliable = false;
     this.basis = null;
     if (handLm) {
       const hp = (i: number): V3 => [-handLm.world[i * 3]!, -handLm.world[i * 3 + 1]!, -handLm.world[i * 3 + 2]!];
       const acrossHand = sub(hp(5), hp(17));
       const alongHand = sub(hp(9), hp(0));
       const area = len(cross(acrossHand, alongHand));
-      if (ok(acrossHand) && ok(alongHand) && len(acrossHand) > 0.015 && len(alongHand) > 0.02 &&
-          area / (len(acrossHand) * len(alongHand)) > 0.25) {
+      // A palm frame is usable only when its two measured axes are clearly there.
+      if (ok(acrossHand) && ok(alongHand) && len(acrossHand) > 0.015 && len(alongHand) > 0.02 && area / (len(acrossHand) * len(alongHand)) > 0.25) {
         const ay = unit(alongHand);
         const az = unit(cross(acrossHand, ay));
         const ax = unit(cross(ay, az));
-        const basis: [V3, V3, V3] = [ax, ay, az];
         const c = this.cal ?? DEFAULT_CAL;
         const dir = unit(mix([ax, c.dir[0]], [ay, c.dir[1]], [az, c.dir[2]]));
         const face = mix([ax, c.normal[0]], [ay, c.normal[1]], [az, c.normal[2]]);
         const normal = unit(sub(face, mix([dir, dot(face, dir)])));
         if (ok(dir) && ok(normal) && len(normal) > 0.5) {
-          const q = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(
-            new Vector3(...cross(dir, normal)), new Vector3(...dir), new Vector3(...normal),
-          ));
-          // Reject isolated large model flips; accept a consistent new orientation on the next frame.
+          const q = quatOf(dir, normal);
+          // Reject an isolated big flip; accept a new orientation once it repeats.
           const jump = this.rotation?.angleTo(q) ?? 0;
           const consistent = this.candidate !== null && this.candidate.angleTo(q) < 0.35;
+          this.candidate = q;
           if (jump < 1.2 || consistent) {
-            this.handSeen = true;
+            target = q;
+            reliable = true;
+            this.basis = [ax, ay, az];
             this.handAt = arrival;
-            this.basis = basis;
-            if (this.calib) this.calibSample();
-            if (!this.rotation) this.rotation = q;
-            else {
-              const cutoff = this.smoothing === 'smooth' ? 3 : this.smoothing === 'responsive' ? 8 : 5;
-              // Slerp preserves a rigid orthogonal frame, even through a 180-degree rotation.
-              const alpha = 1 - Math.exp(-2 * Math.PI * (cutoff + Math.min(8, jump / dt * 0.15)) * dt);
-              this.rotation.slerp(q, alpha);
+            if (qFore) {
+              const rel = qFore.clone().invert().multiply(q);
+              if (!this.rel || t - this.relAt > 0.5) this.rel = rel;
+              else this.rel.slerp(rel, 1 - Math.exp(-dt * 12));
+              this.relAt = t;
             }
           }
-          this.candidate = q;
         }
       }
     }
-    if (!this.handSeen && this.calib) {
-      this.calib.n = 0;
-      this.calib.dir = [0, 0, 0];
-      this.calib.normal = [0, 0, 0];
+    this.handSeen = reliable;
+    if (this.calib) {
+      if (reliable) this.calibSample();
+      else this.calib.n = 0;
     }
-    // Occlusion: hold the last reliable rotation rather than switch to a different grip model.
-    const dir: V3 = this.rotation ? new Vector3(0, 1, 0).applyQuaternion(this.rotation).toArray() as V3 : fore;
-    const normal: V3 = this.rotation ? new Vector3(0, 0, 1).applyQuaternion(this.rotation).toArray() as V3 :
-      unit(cross(unit(cross(dir, Math.abs(dir[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), dir));
-    const s: Sample = { yaw, upper, fore, dir, normal };
-    // Rates (for prediction) and the racket head's velocity, on the camera's clock.
-    const prev = this.s;
-    if (prev) {
-      const kr = PRESET[this.smoothing].rate;
-      const r = (a: V3, b: V3, o: V3): V3 => [0, 1, 2].map((i) => o[i]! + ((a[i]! - b[i]!) / dt - o[i]!) * kr) as V3;
-      this.ds = { yaw: this.ds.yaw + ((yaw - prev.yaw) / dt - this.ds.yaw) * kr, upper: r(upper, prev.upper, this.ds.upper), fore: r(fore, prev.fore, this.ds.fore), dir: r(dir, prev.dir, this.ds.dir), normal: r(normal, prev.normal, this.ds.normal) };
+    // Hand not usable: the racket swings with the forearm at its last angle to it (for a few seconds),
+    // else simply along the forearm.
+    if (!target && qFore) target = this.rel && t - this.relAt < 4 ? qFore.clone().multiply(this.rel) : qFore.clone();
+    if (!target) return;
+    if (!this.rotation) this.rotation = target.clone();
+    else {
+      const jump = this.rotation.angleTo(target);
+      const hz = PRESET[this.smoothingV].rot + Math.min(10, (jump / Math.max(dt, 1e-3)) * 0.12);
+      this.rotation.slerp(target, 1 - Math.exp(-2 * Math.PI * hz * dt));
     }
-    this.s = s;
-    const head = armJoints({ side: side === 1 ? 1 : 2, ...s, vel: [0, 0, 0] }).head;
-    if (this.prevHead) {
-      const v = sub(head, this.prevHead).map((x) => x / dt) as V3;
-      this.vel = [0, 1, 2].map((i) => this.vel[i]! + (v[i]! - this.vel[i]!) * 0.7) as V3;
-    }
-    this.prevHead = head;
-    this.seenAt = t;
-    this.arrival = arrival;
-    // Preview: the racket line from the wrist, in image coords.
-    const wx = wr[0] / aspect;
-    const tipLen = 0.45 / k;
-    this.racket2d = [wx, wr[1], wx - (dir[0] * tipLen) / aspect, wr[1] - dir[1] * tipLen];
+    this.rotGeo = g;
   }
 
-  /** The arm now: the last camera sample carried forward over the lag (and between frames). */
-  predict(now: number): LiveArm | null {
-    const s = this.s;
-    if (!s) return null;
-    const age = Math.max(0, (now - this.arrival) / 1000);
-    if (now - this.handAt > 150) this.handSeen = false;
-    if (age > 0.4) return null;
-    // Look ahead by the lag (a share of it, per the smoothing), never far past the last frame.
-    const ahead = Math.min(0.05, age + this.latency * PRESET[this.smoothing].lead) * (age > 0.12 ? Math.max(0, 1 - (age - 0.12) * 6) : 1);
-    const go = (v: V3, d: V3): V3 => unit([v[0] + d[0] * ahead, v[1] + d[1] * ahead, v[2] + d[2] * ahead]);
-    // Camera-derived wrist rotation is too ambiguous to extrapolate safely.
-    let dir = s.dir;
-    let normal = s.normal;
-    normal = unit(sub(normal, dir.map((x) => x * dot(normal, dir)) as V3));
-    if (!ok(normal)) normal = s.normal;
-    if (!ok(dir)) dir = s.dir;
-    return {
-      side: this.hand === 'left' ? 2 : 1,
-      yaw: Math.max(-1.1, Math.min(1.1, s.yaw + this.ds.yaw * ahead)),
-      upper: go(s.upper, this.ds.upper),
-      fore: go(s.fore, this.ds.fore),
-      dir,
-      normal,
-      vel: [...this.vel],
+  /** Shoulder turn + arm directions at time t (camera clock), from the filtered joints. */
+  private geometry(t: number, cap: number): Geometry | null {
+    const sh = this.joints.get('sh');
+    const osh = this.joints.get('osh');
+    const el = this.joints.get('el');
+    const wr = this.joints.get('wr');
+    if (!sh?.live || !osh?.live || !el?.live || !wr?.live || !this.k || !this.lu || !this.lf) return null;
+    const k = this.k;
+    const S = sh.at(t, cap);
+    const O = osh.at(t, cap);
+    const E = el.at(t, cap);
+    const W = wr.at(t, cap);
+    // Image → body frame (metres): your right is image −x, up is −y, towards the screen is −z.
+    const seg = (a: V3, b: V3, L: number): V3 => {
+      const r = -(b[0] - a[0]) * k;
+      const u = -(b[1] - a[1]) * k;
+      const dzModel = -(b[2] - a[2]);
+      const mag = Math.sqrt(Math.max(0, L * L - r * r - u * u));
+      // Depth from the arm's length where the model is sure which way; its own guess where it isn't.
+      const w = smoothstep(0.08, 0.35, Math.abs(dzModel) / Math.max(0.05, L));
+      const depth = Math.sign(dzModel) * mag * w + Math.max(-L, Math.min(L, dzModel)) * (1 - w);
+      return unit([r, u, depth]);
     };
+    const upper = seg(S, E, this.lu);
+    const fore = seg(E, W, this.lf);
+    const side = this.hand === 'left' ? 0 : 1;
+    const L = side === 1 ? O : S;
+    const R = side === 1 ? S : O;
+    const across = -(R[0] - L[0]) * k;
+    const yaw = Math.max(-1.1, Math.min(1.1, Math.atan2(R[2] - L[2], Math.max(0.05, across))));
+    if (!ok(upper) || !ok(fore) || !Number.isFinite(yaw)) return null;
+    return { yaw, upper, fore };
+  }
+
+  private armAt(t: number, cap: number): LiveArm | null {
+    const g = this.geometry(t, cap);
+    if (!g || !this.rotation) return null;
+    // The racket rides along with the arm's predicted motion (the forearm's change since it was set);
+    // its own wrist rotation isn't extrapolated (too ambiguous from a camera).
+    let q = this.rotation;
+    const q0 = this.rotGeo ? foreQuat(this.rotGeo) : null;
+    const q1 = cap > 0 ? foreQuat(g) : null;
+    if (q0 && q1) q = q1.clone().multiply(q0.clone().invert()).multiply(this.rotation);
+    const dir = unit(axis(q, 0, 1, 0));
+    const normal = unit(axis(q, 0, 0, 1));
+    if (!ok(dir) || !ok(normal)) return null;
+    return { side: this.hand === 'left' ? 2 : 1, yaw: g.yaw, upper: g.upper, fore: g.fore, dir, normal, vel: [...this.vel] };
+  }
+
+  /** Camera frames seen (to spot a new one). */
+  seq = 0;
+
+  /**
+   * The latest camera frame's arm, for fusing with a phone: when it was taken (our clock, ms), the
+   * shoulder turn, the elbow's direction, and the wrist relative to the shoulder (at arm lengths l1, l2).
+   */
+  cameraSample(l1: number, l2: number): { seq: number; t: number; yaw: number; upper: V3; wrist: V3 } | null {
+    if (this.clockOff === null || !this.lastT) return null;
+    const g = this.geometry(this.lastT, 0);
+    if (!g) return null;
+    const wrist: V3 = [g.upper[0] * l1 + g.fore[0] * l2, g.upper[1] * l1 + g.fore[1] * l2, g.upper[2] * l1 + g.fore[2] * l2];
+    return { seq: this.seq, t: this.lastT * 1000 + this.clockOff - this.latency * 1000, yaw: g.yaw, upper: g.upper, wrist };
+  }
+
+  /** The arm right now (performance.now ms): carried forward over the lag by the filters. */
+  predict(now: number): LiveArm | null {
+    if (this.clockOff === null || !this.lastT) return null;
+    if (now - this.handAt > 150) this.handSeen = false;
+    const camNow = (now - this.clockOff) / 1000;
+    if (camNow - this.lastT > 0.5) return null;
+    // Look ahead by (most of) the lag; never more than 80 ms past the last frame.
+    return this.armAt(camNow + this.latency * PRESET[this.smoothingV].lead, 0.08);
   }
 
   /** Calibrate the racket in the hand: hold it straight up, face to the screen, for two seconds. */
@@ -326,14 +458,14 @@ export class ArmTracker {
       const c = this.calib;
       if (c !== calibration) return;
       this.calib = null;
-      if (c.n < 12 || c.last - c.started < 650 || performance.now() - c.last > 300 ||
-          len(c.dir) / c.n < 0.98 || len(c.normal) / c.n < 0.98) return done(false);
+      if (c.n < 12 || c.last - c.started < 650 || performance.now() - c.last > 300 || len(c.dir) / c.n < 0.98 || len(c.normal) / c.n < 0.98) return done(false);
       const dir = unit(c.dir);
       const normal = unit(sub(c.normal, mix([dir, dot(c.normal, dir)])));
       if (!ok(normal) || len(normal) < 0.5) return done(false);
       this.cal = { dir, normal };
       this.rotation = null;
       this.candidate = null;
+      this.rel = null;
       this.prevHead = null;
       this.vel = [0, 0, 0];
       done(true);
@@ -345,11 +477,9 @@ export class ArmTracker {
     const b = this.basis;
     if (!b || performance.now() > c.until) return;
     // The true racket: shaft up, face towards the screen. In the hand's frame:
-    const up: V3 = [0, 1, 0];
-    const fwd: V3 = [0, 0, 1];
     const local = (v: V3): V3 => [dot(v, b[0]), dot(v, b[1]), dot(v, b[2])];
-    const d = local(up);
-    const n = local(fwd);
+    const d = local([0, 1, 0]);
+    const n = local([0, 0, 1]);
     const now = performance.now();
     // Require a contiguous still hold; moving or losing the hand restarts the sample window.
     if (c.n && (now - c.last > 200 || dot(d, unit(c.dir)) < 0.97 || dot(n, unit(c.normal)) < 0.97)) {
@@ -364,40 +494,37 @@ export class ArmTracker {
     c.n++;
   }
 
-  /** Lost sight of the arm: hold the last pose briefly (prediction stops), then let go. */
-  private stale(t: number): void {
-    this.handSeen = false;
-    this.basis = null;
-    if (this.calib) {
-      this.calib.n = 0;
-      this.calib.dir = [0, 0, 0];
-      this.calib.normal = [0, 0, 0];
-    }
-    this.ds = { yaw: 0, upper: [0, 0, 0], fore: [0, 0, 0], dir: [0, 0, 0], normal: [0, 0, 0] };
-    this.vel = [0, 0, 0];
-    this.prevHead = null;
-    if (t - this.seenAt > 0.5) this.reset(false);
-  }
-
   reset(clearCal = false): void {
     this.calib?.done(false);
     this.calib = null;
-    this.s = null;
-    this.ds = { yaw: 0, upper: [0, 0, 0], fore: [0, 0, 0], dir: [0, 0, 0], normal: [0, 0, 0] };
+    this.joints = new Map();
+    this.k = this.lu = this.lf = 0;
+    this.clockOff = null;
+    this.lastT = 0;
     this.rotation = null;
+    this.rotGeo = null;
     this.candidate = null;
+    this.rel = null;
     this.basis = null;
     this.handAt = 0;
-    this.k = this.lu = this.lf = 0;
-    this.signU = this.signF = 1;
     this.prevHead = null;
     this.vel = [0, 0, 0];
-    this.f.clear();
-    this.lastT = 0;
     this.handSeen = false;
     this.racket2d = null;
     if (clearCal) this.cal = null;
   }
+}
+
+/** The forearm's own frame as a rotation (y along the forearm), for carrying the racket with it. */
+function foreQuat(g: Geometry): Quaternion | null {
+  const y = unit(g.fore);
+  let x = cross(g.fore, g.upper);
+  if (len(x) < 0.15) x = cross(g.fore, [0, 1, 0]);
+  if (len(x) < 0.15) x = cross(g.fore, [0, 0, 1]);
+  x = unit(x);
+  const z = unit(cross(x, y));
+  if (!ok(x) || !ok(y) || !ok(z)) return null;
+  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(new Vector3(...x), new Vector3(...y), new Vector3(...z)));
 }
 
 /** A typical padel grip: the racket leaves the hand on the index side, tilted towards the fingers. */

@@ -322,6 +322,11 @@ export class RaceAudio {
       if (ev.miniTurbo) this.sfx.play('miniTurbo', { at, stage: ev.miniTurbo, volume: mine ? 1 : 0.7 });
       if (ev.miniTurbo === 3 && mine) this.bark(i, 'boost');
       if (ev.respawned && mine) this.sfx.play('respawn');
+      if (ev.launched >= 0) {
+        const kind = this.o.race.track.def.launchers?.[ev.launched]?.kind;
+        const name = kind === 'cannon' || kind === 'airlock' ? 'cannon' : kind === 'spring' ? 'boing' : kind === 'geyser' ? 'geyser' : kind === 'rocket' ? 'rocketLaunch' : 'liftHum';
+        this.sfx.play(name, { at, volume: mine ? 1 : 0.6 });
+      }
     });
 
     // Local-player cues.

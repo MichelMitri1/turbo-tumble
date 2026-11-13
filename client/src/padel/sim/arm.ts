@@ -22,6 +22,8 @@ export interface LiveArm {
   vel: V3;
   /** Hit assist: the hit radius multiplier (1 = real racket size … 1.6 = easy). */
   reach?: number;
+  /** Upper arm and forearm lengths (m) — first person uses a real arm's; else the character's. */
+  len?: [number, number];
 }
 
 export const ARM = {
@@ -33,6 +35,9 @@ export const ARM = {
   head: 0.29,
   /** How close (m) the ball must pass the face centre to be struck. */
   hitRadius: 0.36,
+  /** First person: a real arm's proportions, and where your eyes are. */
+  fpLen: [0.29, 0.27] as [number, number],
+  eye: { r: 0, u: 1.62, f: 0.1 },
 } as const;
 
 /** Rotate a body-frame (r, f) pair by the shoulder turn. */
@@ -47,8 +52,10 @@ export function armJoints(a: LiveArm): { shoulder: V3; elbow: V3; wrist: V3; hea
   const side = a.side === 2 ? -1 : 1;
   const [sr, sf] = turn(ARM.shoulder.r * side, ARM.shoulder.f, a.yaw);
   const shoulder: V3 = [sr, ARM.shoulder.u, sf];
-  const elbow: V3 = [shoulder[0] + a.upper[0] * ARM.upper, shoulder[1] + a.upper[1] * ARM.upper, shoulder[2] + a.upper[2] * ARM.upper];
-  const wrist: V3 = [elbow[0] + a.fore[0] * ARM.fore, elbow[1] + a.fore[1] * ARM.fore, elbow[2] + a.fore[2] * ARM.fore];
+  const lu = a.len?.[0] ?? ARM.upper;
+  const lf = a.len?.[1] ?? ARM.fore;
+  const elbow: V3 = [shoulder[0] + a.upper[0] * lu, shoulder[1] + a.upper[1] * lu, shoulder[2] + a.upper[2] * lu];
+  const wrist: V3 = [elbow[0] + a.fore[0] * lf, elbow[1] + a.fore[1] * lf, elbow[2] + a.fore[2] * lf];
   const head: V3 = [wrist[0] + a.dir[0] * ARM.head, wrist[1] + a.dir[1] * ARM.head, wrist[2] + a.dir[2] * ARM.head];
   return { shoulder, elbow, wrist, head };
 }
@@ -76,10 +83,12 @@ export function cleanArm(raw: unknown): LiveArm | null {
   const vec = (i: number): V3 => n3([v[i]!, v[i + 1]!, v[i + 2]!]);
   const cl = (x: number) => Math.max(-40, Math.min(40, x));
   const reach = v.length > 17 ? Math.max(0.8, Math.min(1.6, v[17]!)) : 1;
-  return { side: v[0] === 2 ? 2 : 1, yaw: Math.max(-1.3, Math.min(1.3, v[1]!)), upper: vec(2), fore: vec(5), dir: vec(8), normal: vec(11), vel: [cl(v[14]!), cl(v[15]!), cl(v[16]!)], reach };
+  const arm: LiveArm = { side: v[0] === 2 ? 2 : 1, yaw: Math.max(-1.3, Math.min(1.3, v[1]!)), upper: vec(2), fore: vec(5), dir: vec(8), normal: vec(11), vel: [cl(v[14]!), cl(v[15]!), cl(v[16]!)], reach };
+  if (v.length > 19 && v[18]! > 0) arm.len = [Math.max(0.15, Math.min(0.35, v[18]!)), Math.max(0.15, Math.min(0.35, v[19]!))];
+  return arm;
 }
 
-/** Pack an arm for the network / snapshot (18 numbers). */
+/** Pack an arm for the network / snapshot (20 numbers). */
 export function packArm(a: LiveArm): number[] {
-  return [a.side, a.yaw, ...a.upper, ...a.fore, ...a.dir, ...a.normal, ...a.vel, a.reach ?? 1];
+  return [a.side, a.yaw, ...a.upper, ...a.fore, ...a.dir, ...a.normal, ...a.vel, a.reach ?? 1, a.len?.[0] ?? 0, a.len?.[1] ?? 0];
 }

@@ -80,6 +80,8 @@ export class PadelRoom extends Room {
       const st: Stroke = { dx: num(s.dx, -1, 1), dy: num(s.dy, -1, 1), power: num(s.power, 0, 1), lob: !!s.lob };
       // Camera swings carry the timing assist (bounded).
       if (typeof s.hold === 'number') st.hold = num(s.hold, 0, 0.8);
+      if (typeof s.spin === 'number') st.spin = num(s.spin, -1, 1);
+      if (s.face === true) st.face = true;
       this.strokes.set(client.sessionId, st);
     });
     this.lane = new FastLane(this);

@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import * as T from 'three';
+import { World, H } from '../client/src/voxel/world';
+import { B } from '../client/src/voxel/blocks';
+const make=()=>new World(new T.Scene(),new T.MeshBasicMaterial(),new T.MeshBasicMaterial(),'regression-seed');
+const a=make(),b=make();
+assert.deepEqual(a.generate(-1,0).data,b.generate(-1,0).data,'same seed generates identical terrain');
+assert.notDeepEqual(a.generate(0,0).data,a.generate(1,0).data,'neighbouring chunks differ');
+a.set(-1,40,0,B.Planks);assert.equal(a.get(-1,40,0),B.Planks,'negative chunk indexing');
+assert(a.dirty.has('0,0'),'boundary edit invalidates neighbour');
+b.edits={...a.edits};b.chunks.clear();assert.equal(b.get(-1,40,0),B.Planks,'saved edit survives regeneration');
+a.set(0,0,0,B.Air);assert.equal(a.get(0,0,0),B.Bedrock,'bedrock is immutable');
+a.set(0,H,0,B.Planks);assert.equal(a.get(0,H,0),B.Air,'height limit');
+for(let z=0;z<6;z++)a.set(0,55,z,B.Air);
+a.set(0,55,1,B.Stone);
+const hit=a.ray(new T.Vector3(.5,55.5,4.5),new T.Vector3(0,0,-1));
+assert.equal(hit?.b,B.Stone);assert.deepEqual(hit?.place,[0,55,2],'ray places on outward face');
+a.mesh(a.generate(0,0));assert(a.generate(0,0).mesh!.geometry.getAttribute('position').count>0,'terrain mesh contains faces');
+a.dispose();b.dispose();console.log('Blockhollow: terrain determinism, chunk boundaries, persistence, bedrock, height limits, raycasting, and meshing passed.');
+
+// Gameplay rules: jumping up is not a critical, nor are swimming/flying/sprint hits.
+const {combatHit,fallDamage,spendExhaustion,canSprint,crackStage}=await import('../client/src/voxel/mechanics');
+const falling={vy:-2,grounded:false,water:false,flying:false,sprinting:false};
+assert.deepEqual(combatHit(6,1,falling),{damage:9,critical:true,knockback:.35});
+for(const state of [{...falling,vy:2},{...falling,grounded:true},{...falling,water:true},{...falling,flying:true},{...falling,sprinting:true}])assert.equal(combatHit(6,1,state).critical,false);
+assert.equal(combatHit(6,.8,falling).critical,false);
+assert(combatHit(6,.2,falling).damage<combatHit(6,1,{...falling,grounded:true}).damage);
+assert.equal(fallDamage(3,false),0);assert.equal(fallDamage(7,false),4);assert.equal(fallDamage(20,true),0);
+assert.deepEqual(spendExhaustion(20,1,8),{hunger:19,saturation:0,exhaustion:0});
+assert.equal(canSprint(6,false),false);assert.equal(canSprint(7,false),true);assert.equal(canSprint(0,true),true);
+assert.equal(crackStage(.01),0);assert.equal(crackStage(.95),9);assert.equal(crackStage(2),9);
+
+const {BIOMES}=await import('../client/src/voxel/biomes');
+const {solid,plants}=await import('../client/src/voxel/blocks');
+const w=make();const found=new Set<string>();
+for(let x=-1800;x<=1800;x+=60)for(let z=-1800;z<=1800;z+=60)found.add(w.biome(x,z));
+for(const biome of Object.keys(BIOMES))assert(found.has(biome),`biome reachable: ${biome}`);
+for(const plant of plants)assert.equal(solid(plant),false,'decorations do not obstruct walking');
+for(let y=45;y<55;y++)w.set(2,y,2,B.Air);w.set(2,44,2,B.Stone);w.set(2,50,2,B.Sand);w.simulate(.2,new T.Vector3(2,45,2));assert.equal(w.get(2,45,2),B.Sand,'unsupported sand falls onto support');
+w.set(5,50,5,B.Farmland);w.set(6,50,5,B.Water);w.set(5,51,5,B.Crop);w.simulate(91,new T.Vector3(5,51,5));w.simulate(.2,new T.Vector3(5,51,5));assert.equal(w.get(5,51,5),B.RipeCrop,'hydrated crop matures under open sky');
+w.set(10,50,10,B.Farmland);w.set(10,51,10,B.Crop);w.simulate(100,new T.Vector3(10,51,10));assert.equal(w.get(10,51,10),B.Crop,'dry crops do not mature');
+const legacy=new World(new T.Scene(),new T.MeshBasicMaterial(),new T.MeshBasicMaterial(),'regression-seed',1);assert.notDeepEqual(legacy.generate(0,0).data,w.generate(0,0).data,'generator version preserves distinct old terrain');
+w.dispose();legacy.dispose();console.log(`Detail checks passed: ${found.size} biomes, critical exclusions, attack charge, hunger, falling sand, hydrated crops, and legacy generator.`);

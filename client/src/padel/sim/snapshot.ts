@@ -8,8 +8,8 @@ import { cleanArm, packArm, type LiveArm } from './arm';
 const PHASES: Phase[] = ['serve', 'toss', 'rally', 'dead', 'over'];
 const SWINGS: Array<SwingKind | null> = [null, 'fh', 'bh', 'oh', 'serve'];
 const HEAD = 30;
-/** Per player: 10 numbers of body state + 18 of live arm (all zeros when there's none). */
-const PER = 28;
+/** Per player: 10 numbers of body state + 20 of live arm (all zeros when there's none). */
+const PER = 30;
 
 export interface FramePlayer {
   x: number;
@@ -83,7 +83,7 @@ export function writeFrame(m: MatchSim, out?: Float32Array): Float32Array {
     a[o++] = p.swing?.hit ? 1 : 0;
     a[o++] = 0;
     const arm = p.arm ? packArm(p.arm) : null;
-    for (let k = 0; k < 18; k++) a[o++] = arm ? arm[k]! : 0;
+    for (let k = 0; k < 20; k++) a[o++] = arm ? arm[k]! : 0;
   }
   return a;
 }
@@ -111,7 +111,7 @@ export function readFrame(a: Float32Array): Frame {
   const players: FramePlayer[] = [];
   o = HEAD;
   for (let i = 0; i < n; i++) {
-    players.push({ x: a[o]!, z: a[o + 1]!, y: a[o + 2]!, facing: a[o + 3]!, vx: a[o + 4]!, vz: a[o + 5]!, swing: SWINGS[a[o + 6]!] ?? null, swingT: a[o + 7]!, hit: a[o + 8]! > 0, arm: a[o + 10]! ? cleanArm(Array.from(a.subarray(o + 10, o + 28))) : null });
+    players.push({ x: a[o]!, z: a[o + 1]!, y: a[o + 2]!, facing: a[o + 3]!, vx: a[o + 4]!, vz: a[o + 5]!, swing: SWINGS[a[o + 6]!] ?? null, swingT: a[o + 7]!, hit: a[o + 8]! > 0, arm: a[o + 10]! ? cleanArm(Array.from(a.subarray(o + 10, o + 30))) : null });
     o += PER;
   }
   return {

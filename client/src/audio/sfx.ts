@@ -323,6 +323,21 @@ export const SFX = {
     noise(c, { dur: 0.45, gain: 0.3, filter: { type: 'bandpass', freq: 600, to: 3800, q: 1.2 } });
     tone(c, { type: 'sine', freq: 400, to: 1400, dur: 0.35, gain: 0.16 });
   },
+  /** Launchers: a cannon's boom, a spring's boing, a geyser's rush, a lift's rising hum, a rocket. */
+  cannon: (c) => {
+    noise(c, { dur: 0.7, gain: 0.7, filter: { type: 'lowpass', freq: 900, to: 120, q: 0.7 } });
+    tone(c, { type: 'sine', freq: 90, to: 38, dur: 0.6, gain: 0.6 });
+  },
+  boing: (c) => tone(c, { type: 'sine', freq: 160, to: 620, dur: 0.45, gain: 0.35, vibrato: { rate: 18, depth: 0.15 } }),
+  geyser: (c) => noise(c, { dur: 1.2, gain: 0.45, filter: { type: 'bandpass', freq: 600, to: 2400, q: 0.6 } }),
+  liftHum: (c) => {
+    tone(c, { type: 'sine', freq: 220, to: 660, dur: 1.4, gain: 0.18, vibrato: { rate: 6, depth: 0.04 } });
+    tone(c, { type: 'triangle', freq: 330, to: 990, dur: 1.4, gain: 0.08 });
+  },
+  rocketLaunch: (c) => {
+    noise(c, { dur: 1, gain: 0.5, filter: { type: 'bandpass', freq: 400, to: 3000, q: 0.5 } });
+    tone(c, { type: 'sawtooth', freq: 120, to: 480, dur: 0.9, gain: 0.12, filter: { type: 'lowpass', freq: 1800 } });
+  },
   trick: (c) => {
     tone(c, { type: 'sine', freq: 900, to: 1700, dur: 0.12, gain: 0.12 });
     noise(c, { dur: 0.18, gain: 0.08, filter: { type: 'highpass', freq: 6000 } });

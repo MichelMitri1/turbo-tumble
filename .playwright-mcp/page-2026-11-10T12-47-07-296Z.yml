@@ -1,0 +1,57 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e5]:
+    - heading "BLOODWORK" [level=1] [ref=e6]
+    - generic [ref=e7]: "Ragdoll injury sandbox: bones, organs, arteries and nerves under a physical body."
+    - generic [ref=e8]:
+      - heading "Mode" [level=4] [ref=e9]
+      - generic [ref=e10]:
+        - button "Sandbox Test subjects, every tool" [ref=e11] [cursor=pointer]:
+          - text: Sandbox
+          - generic [ref=e12]: Test subjects, every tool
+        - button "Zombie survival Endless waves" [ref=e13] [cursor=pointer]:
+          - text: Zombie survival
+          - generic [ref=e14]: Endless waves
+    - generic [ref=e15]:
+      - heading "Map" [level=4] [ref=e16]
+      - generic [ref=e17]:
+        - button "The Lab Indoor test lab" [ref=e18] [cursor=pointer]:
+          - text: The Lab
+          - generic [ref=e19]: Indoor test lab
+        - button "Impact Site Drop tower 2–16 m, ramp" [ref=e20] [cursor=pointer]:
+          - text: Impact Site
+          - generic [ref=e21]: Drop tower 2–16 m, ramp
+    - generic [ref=e22]:
+      - heading "People" [level=4] [ref=e23]
+      - generic [ref=e24]:
+        - button "1 One subject" [ref=e25] [cursor=pointer]:
+          - text: "1"
+          - generic [ref=e26]: One subject
+        - button "3 A crowd" [ref=e27] [cursor=pointer]:
+          - text: "3"
+          - generic [ref=e28]: A crowd
+        - button "5 A crowd" [ref=e29] [cursor=pointer]:
+          - text: "5"
+          - generic [ref=e30]: A crowd
+        - button "8 A crowd" [ref=e31] [cursor=pointer]:
+          - text: "8"
+          - generic [ref=e32]: A crowd
+    - generic [ref=e33]:
+      - heading "Subject" [level=4] [ref=e34]
+      - generic [ref=e35]:
+        - button "Dale" [ref=e36] [cursor=pointer]
+        - button "Marcus" [ref=e37] [cursor=pointer]
+        - button "Pale guy" [ref=e38] [cursor=pointer]
+        - button "Tanned guy" [ref=e39] [cursor=pointer]
+        - button "Fair guy" [ref=e40] [cursor=pointer]
+        - button "Punk" [ref=e41] [cursor=pointer]
+        - button "Woman" [ref=e42] [cursor=pointer]
+    - generic [ref=e43]:
+      - heading "Gore" [level=4] [ref=e44]
+      - generic [ref=e45]:
+        - button "Off" [ref=e46] [cursor=pointer]
+        - button "Normal" [ref=e47] [cursor=pointer]
+        - button "Extreme" [ref=e48] [cursor=pointer]
+    - button "Start" [ref=e49] [cursor=pointer]
+    - generic [ref=e50]: Graphic violence and gore.Inspired by ragdoll injury sandboxes such as Project C.A.R.L.; all names, art and code here are original.
+  - link "← Arcade" [ref=e51] [cursor=pointer]:
+    - /url: /

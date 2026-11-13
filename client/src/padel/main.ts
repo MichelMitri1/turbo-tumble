@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import './styles.css';
 import { bindFullscreenButton, installFullscreenKey } from '../ui/fullscreen';
-import { MatchSim, TICK, type Input, type MatchEvent, type PlayerDef } from './sim/match';
+import { MatchSim, TICK, type Input, type MatchEvent, type PlayerDef, type Stroke } from './sim/match';
 import { readFrame, writeFrame, lerpFrame, type Frame } from './sim/snapshot';
 import { LEVELS, type Level } from './sim/ai';
 import { RACKETS, RACKET, headHalfWidth, HEAD_L, HANDLE_L, type Racket } from './sim/rackets';
@@ -13,8 +13,11 @@ import { PadelAudio } from './audio';
 import { SwingInput } from './input';
 import { CameraInput, CAM_COLORS, type Accuracy } from './camera/camera';
 import type { RacketCal, Smoothing } from './camera/armtrack';
-import type { Hand } from './camera/swing';
-import type { LiveArm } from './sim/arm';
+import { LiveSwing, type Hand } from './camera/swing';
+import { ARM, armJoints, turn, type LiveArm, type V3 } from './sim/arm';
+import { solveArm } from './remote/armmodel';
+import { PhoneLink } from './remote/host';
+import QRCode from 'qrcode';
 import { PadelNet } from './net/online';
 import { PD_MAX_PER_TEAM, type PdBegin, type PdLobby, type PdConfig } from './net/protocol';
 
@@ -53,10 +56,14 @@ interface Profile {
   camStyle: 'motion' | 'gesture';
   /** Motion play: how close the racket must come to the ball. */
   camAssist: 'easy' | 'normal' | 'real';
+  /** Motion play: through your own eyes, or over your shoulder. */
+  camView: 'first' | 'third';
+  /** With a phone: the phone alone (silkiest — the webcam's off during play), or phone + webcam (6DOF). */
+  camTrack: 'phone' | '6dof';
 }
 const PROFILE_KEY = 'padel:profile';
 const profile: Profile = (() => {
-  const d: Profile = { name: 'Player', racket: 'tempest', court: 'blue', mode: 2, partner: 'intermediate', opp: 'intermediate', games: 4, sets: 1, golden: true, sens: 1, auto: true, volume: 0.8, camPlayers: 1, camHands: ['right', 'right'], camSens: 1, camAcc: 'auto', camHandTrack: true, camSmooth: 'balanced', camCal: [null, null], name2: 'Player 2', camOnline: false, camStyle: 'motion', camAssist: 'normal' };
+  const d: Profile = { name: 'Player', racket: 'tempest', court: 'blue', mode: 2, partner: 'intermediate', opp: 'intermediate', games: 4, sets: 1, golden: true, sens: 1, auto: true, volume: 0.8, camPlayers: 1, camHands: ['right', 'right'], camSens: 1, camAcc: 'auto', camHandTrack: true, camSmooth: 'balanced', camCal: [null, null], name2: 'Player 2', camOnline: false, camStyle: 'motion', camAssist: 'normal', camView: 'first', camTrack: 'phone' };
   try {
     return { ...d, ...(JSON.parse(localStorage.getItem(PROFILE_KEY) ?? '{}') as Partial<Profile>) };
   } catch {
@@ -251,7 +258,13 @@ function cameraScreen(): void {
        </div>
        <div>
          <label>STYLE</label>${seg('c-style', [['motion', '1:1 MOTION · YOUR ARM IS THEIR ARM'], ['gesture', 'SWING GESTURES']], profile.camStyle)}
-         <label>1:1 HIT ASSIST</label>${seg('c-assist', [['easy', 'EASY · BIG SWEET SPOT'], ['normal', 'NORMAL'], ['real', 'REAL RACKET SIZE']], profile.camAssist)}
+         <div class="pd-phone" id="c-phone">
+           <div><b>📱 PHONE AS RACKET</b> <small>the best tracking: your phone's gyro, like a Wii MotionPlus</small></div>
+           <div class="pd-phone-body"><button class="pd-btn small" data-phone>CONNECT A PHONE</button></div>
+           <label>WITH A PHONE</label>${seg('c-track', [['phone', 'PHONE ONLY · SILKIEST'], ['6dof', 'PHONE + WEBCAM · 6DOF HAND POSITION']], profile.camTrack)}
+         </div>
+         <label>1:1 VIEW</label>${seg('c-view', [['first', 'FIRST PERSON · YOUR EYES'], ['third', 'OVER THE SHOULDER']], profile.camView)}
+         <label>HITTING</label>${seg('c-assist', [['easy', 'EASY · WII-STYLE, BIG REACH'], ['normal', 'WII-STYLE · SWING IN TIME'], ['real', 'REAL · RACKET MUST MEET IT']], profile.camAssist)}
          <label>PEOPLE IN FRONT OF THE CAMERA</label>${seg('c-n', [[1, '1 · YOU + A BOT PARTNER'], [2, '2 · TEAMMATES']], profile.camPlayers)}
          <div class="pd-camp" id="c-p0"><b style="color:${CAM_COLORS[0]}">P1</b> <span class="pd-camname">${esc(profile.name)}</span> — stands on the right (as you see yourself), plays the right side ${hands(0)}${calRow(0)}<div class="pd-cammeter"><i></i><span></span></div></div>
          <div class="pd-camp" id="c-p1"><b style="color:${CAM_COLORS[1]}">P2</b> <input id="c-name2" maxlength="16" value="${esc(profile.name2)}"> — stands on the left, plays the left side ${hands(1)}${calRow(1)}<div class="pd-cammeter"><i></i><span></span></div></div>
@@ -265,7 +278,7 @@ function cameraScreen(): void {
      </div>
      <ul class="pd-camtips">
        <li>Stand <b>2–3 m back</b> so your <b>head to hips and both arms</b> are in the picture. Light in front of you, not behind.</li>
-       <li><b>1:1 MOTION</b>: your player's arm and racket follow the camera's estimate of your movement — the ball is hit when <i>that racket</i> meets it. Racket speed is power, the way it's moving is the direction. Hold it still in the way for a block.</li>
+       <li><b>1:1 MOTION</b>: your player's arm and racket follow the camera's estimate of your movement . <b>Wii-style hitting</b> (default): just swing as the ball reaches you — speed is power, the way you swing (and early / late) is where it goes, an upward swing lobs. <b>Real</b> hitting: the racket you see must meet the ball (hold it still in the way for a block). In <b>first person</b> you see your own arm and racket; the yellow ring shows where the ball will bounce.</li>
        <li><b>Power</b> = how fast you swing. <b>Direction</b> = where your hand is going as you hit: sweep across your body for cross court, push through at the screen to go straight.</li>
        <li>Swing <b>up from low</b> for a lob. Ball high above you? Swing from over your head for a smash.</li>
        <li>Swing as the ball reaches you — a little early is fine, the game waits for the ball. Try practice swings now: watch the meters.</li>
@@ -304,6 +317,8 @@ function cameraScreen(): void {
     });
   bindSeg<'motion' | 'gesture'>(el, 'c-style', (v) => (profile.camStyle = v));
   bindSeg<'easy' | 'normal' | 'real'>(el, 'c-assist', (v) => (profile.camAssist = v));
+  bindSeg<'first' | 'third'>(el, 'c-view', (v) => (profile.camView = v));
+  bindSeg<'phone' | '6dof'>(el, 'c-track', (v) => (profile.camTrack = v));
   bindSeg<string>(el, 'c-ht', (v) => {
     profile.camHandTrack = v === '1';
     restart();
@@ -350,6 +365,33 @@ function cameraScreen(): void {
     save();
   });
   restart();
+  // Phone as racket: open pairing and show the QR (and each phone's link) on demand.
+  const phoneBox = el.querySelector('#c-phone .pd-phone-body') as HTMLElement;
+  const drawPhones = () => {
+    if (!phoneBox.isConnected) return;
+    if (!phones.open) return;
+    const rows = [0, ...(profile.camPlayers === 2 ? [1] : [])].map((i) => `<div class="pd-phone-row"><b style="color:${CAM_COLORS[i]}">P${i + 1}</b> ${phones.describe(i)}${phones.live(i) && profile.camTrack === '6dof' ? (sixW[i]! > 0.5 ? ' · <b>6DOF ✓</b> hand from the camera' : ' · step into the camera for 6DOF') : ''}</div>`).join('');
+    const qrId = 'c-qr';
+    if (!phoneBox.querySelector(`#${qrId}`)) {
+      phoneBox.innerHTML = phones.url
+        ? `<canvas id="${qrId}"></canvas><div class="pd-phone-info"><p>Scan with your iPhone camera — it opens in Safari, no app.${phones.url.startsWith('https://' + location.host) ? '' : ' Safari will warn about the certificate once: <b>Show Details → visit this website</b>.'}</p><p>Two players? The second phone to scan becomes <b>P2</b>.</p><div class="pd-phone-rows"></div><code>${esc(phones.url)}</code></div>`
+        : `<p>${esc(phones.why)}</p>`;
+      const cv = phoneBox.querySelector(`#${qrId}`) as HTMLCanvasElement | null;
+      if (cv && phones.url) void QRCode.toCanvas(cv, phones.url, { width: 180, margin: 1 });
+    }
+    const r = phoneBox.querySelector('.pd-phone-rows');
+    if (r) r.innerHTML = rows;
+  };
+  phones.onChange = drawPhones;
+  const connectBtn = el.querySelector('[data-phone]') as HTMLButtonElement | null;
+  connectBtn?.addEventListener('click', () => {
+    connectBtn.textContent = 'OPENING…';
+    phones
+      .start()
+      .then(drawPhones)
+      .catch((e: Error) => (phoneBox.innerHTML = `<p>Couldn't open pairing: ${esc(e.message)} (is the game server running?)</p>`));
+  });
+  if (phones.open) drawPhones();
   // Live preview + practice meters until we leave this screen.
   const shownAt = performance.now();
   const info = el.querySelector('#c-info') as HTMLElement;
@@ -389,11 +431,108 @@ function cameraScreen(): void {
   });
 }
 
-/** Player `i`'s live arm with the hit assist applied. */
-function liveArm(i: number): LiveArm | null {
-  const a = camera.arm(i);
-  return a ? { ...a, reach: { easy: 1.5, normal: 1.15, real: 0.9 }[profile.camAssist] } : null;
+/** Phones as rackets (MotionPlus-style): paired from the camera screen, kept for the session. */
+const phones = new PhoneLink();
+if (import.meta.env.DEV) Object.assign(window as object, { __padelPhones: phones, __padelLive: (i: number, fp: boolean) => liveArm(i, fp), __padelSix: () => sixW });
+
+/** Racket-head velocity per player, measured on the arm we actually show (and hit with). */
+const headTrack: Array<{ head: V3; t: number; vel: V3 } | null> = [null, null];
+
+/**
+ * Player `i`'s live arm, once per frame. A phone wins: the whole arm comes from its gyro (an arm
+ * model — nothing camera-made to jitter). Else the webcam's arm, its racket-head speed measured on the
+ * arm we show. With the hit assist, and a real arm's proportions in first person.
+ */
+function liveArm(i: number, firstPerson = false): LiveArm | null {
+  const len = firstPerson ? ARM.fpLen : undefined;
+  const reach = { easy: 1.5, normal: 1.15, real: 0.9 }[profile.camAssist];
+  const ph = phones.arm(i, len);
+  if (ph) {
+    headTrack[i] = null;
+    return sixDof(i, { ...ph, reach }, len);
+  }
+  const cam = camera.running ? camera.arm(i) : null;
+  if (!cam) {
+    headTrack[i] = null;
+    return null;
+  }
+  const arm: LiveArm = { ...cam, reach, len };
+  const now = performance.now() / 1000;
+  const head = armJoints(arm).head;
+  const h = headTrack[i];
+  if (h && now - h.t > 0.004 && now - h.t < 0.2) {
+    const dt = now - h.t;
+    h.vel = h.vel.map((v, k) => v + ((head[k]! - h.head[k]!) / dt - v) * 0.6) as V3;
+    h.head = head;
+    h.t = now;
+  } else if (!h || now - h.t >= 0.2) headTrack[i] = { head, t: now, vel: [0, 0, 0] };
+  return arm;
 }
+
+/** Per player: how much of the arm is the 6DOF one (camera + phone) vs the phone's arm model (0 … 1). */
+const sixW = [0, 0];
+const sixAt = [0, 0];
+const camSeq = [-1, -1];
+const camPose: Array<{ yaw: number; upper: V3 } | null> = [null, null];
+
+/**
+ * 6DOF: with a phone in your hand and the webcam on you, your hand is where it really is — the camera's
+ * position fused with the phone's accelerometer (VR-style: the camera for where, the phone for the
+ * instant movement), your elbow and shoulders as the camera sees them, the racket's angle from the
+ * phone's gyro. Out of the camera's view, the phone's arm model takes over (blended, never a pop).
+ */
+function sixDof(i: number, model: LiveArm, len?: [number, number]): LiveArm {
+  if (profile.camTrack !== '6dof') return model;
+  const nowMs = performance.now();
+  const dt = sixAt[i] ? Math.min(0.1, (nowMs - sixAt[i]!) / 1000) : 0;
+  sixAt[i] = nowMs;
+  const l1 = len?.[0] ?? ARM.upper;
+  const l2 = len?.[1] ?? ARM.fore;
+  const fu = phones.fusion[i]!;
+  const cs = camera.running && camera.sees(i) ? camera.arms[i]!.cameraSample(l1, l2) : null;
+  if (cs && cs.seq !== camSeq[i]) {
+    camSeq[i] = cs.seq;
+    fu.camera(cs.wrist, cs.t);
+    camPose[i] = { yaw: cs.yaw, upper: cs.upper };
+  }
+  fu.tick(nowMs);
+  const live = !!cs && fu.live && nowMs - fu.lastFix < 350;
+  sixW[i]! += ((live ? 1 : 0) - sixW[i]!) * Math.min(1, dt * 5);
+  const w = sixW[i]!;
+  if (w < 0.01 || !camPose[i]) return model;
+  const side = model.side === 2 ? -1 : 1;
+  const mix = (a: V3, b: V3): V3 => [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w];
+  const jm = armJoints(model);
+  const wristModel: V3 = [jm.wrist[0] - jm.shoulder[0], jm.wrist[1] - jm.shoulder[1], jm.wrist[2] - jm.shoulder[2]];
+  const wrist = mix(wristModel, fu.at(nowMs));
+  const yaw = model.yaw + (camPose[i]!.yaw - model.yaw) * w;
+  const [sr, sf] = turn(ARM.shoulder.r * side, ARM.shoulder.f, yaw);
+  const S: V3 = [sr, ARM.shoulder.u, sf];
+  // The elbow where yours is: the camera's upper arm as the IK's pole.
+  const pole = mix(model.upper, camPose[i]!.upper);
+  const { upper, fore } = solveArm(S, [S[0] + wrist[0], S[1] + wrist[1], S[2] + wrist[2]], l1, l2, pole);
+  // Racket-head speed: the hand's own (fused) plus the racket turning about it (the gyro).
+  const om = phones.spin(i) ?? [0, 0, 0];
+  const d = model.dir;
+  // Cross product in the right-handed world (body order is right, up, forward = world x, z, y).
+  const ow: V3 = [om[0], om[2], om[1]];
+  const dw: V3 = [d[0] * ARM.head, d[2] * ARM.head, d[1] * ARM.head];
+  const cw: V3 = [ow[1] * dw[2] - ow[2] * dw[1], ow[2] * dw[0] - ow[0] * dw[2], ow[0] * dw[1] - ow[1] * dw[0]];
+  const vel6: V3 = [fu.v[0] + cw[0], fu.v[1] + cw[2], fu.v[2] + cw[1]];
+  return { ...model, yaw, upper, fore, vel: mix(model.vel, vel6) };
+}
+
+/**
+ * Wii-style hitting: a burst of racket-head speed is a stroke (power = speed, direction = the way the
+ * racket's going, upwards = lob), sent at its peak; the game then plays it as the ball arrives.
+ * A backswing (racket going back, not up) isn't a stroke.
+ */
+const swingers = [new LiveSwing(), new LiveSwing()];
+function liveSwing(i: number, arm: LiveArm | null): Stroke | null {
+  return swingers[i]!.feed(arm, performance.now() / 1000);
+}
+
+
 
 /** A stroke's direction in words (as the hitter sees it). */
 function aimWord(dx: number): string {
@@ -504,9 +643,13 @@ class Game {
   private readonly myTeam: 0 | 1;
   private readonly frames: Array<{ at: number; f: Frame }> = [];
   private rallyHits = 0;
+  /** The last two physics steps, for drawing in between. */
+  private prevF: Frame | null = null;
+  private curF: Frame | null = null;
   private readonly pip: HTMLCanvasElement | null = null;
-  /** Camera 1:1 motion play (live arms). */
+  /** Camera 1:1 motion play (live arms), and whether it's through your own eyes. */
   private readonly motion: boolean;
+  private readonly fp: boolean;
   private lastStroke: { s: import('./sim/match').Stroke; at: number } | null = null;
 
   constructor(private readonly o: GameOpts) {
@@ -516,13 +659,16 @@ class Game {
     this.view = new MatchView(COURT_BY_ID[o.court] ?? COURTS[0]!, players);
     this.view.side = this.myTeam;
     this.motion = o.cam && profile.camStyle === 'motion';
-    this.view.close = this.motion;
+    // First person needs one screen per person: with two of you at the camera, over the shoulder.
+    this.fp = this.motion && profile.camView === 'first' && !o.me2;
+    this.view.close = this.motion && !this.fp;
+    if (this.fp) this.view.setFirstPerson(this.myIndex);
     const i2 = o.me2 ? o.defs.findIndex((d) => d.id === o.me2) : -1;
     if (i2 >= 0) this.view.players[i2]!.trailColor = CAM_COLORS[1]!;
     this.view.snapCamera();
     ui.innerHTML = '';
     this.hud = new Hud(ui, o.names);
-    if (o.cam) {
+    if (o.cam && camera.running) {
       // The camera picture-in-picture: see yourself (and your skeleton) while you play.
       this.pip = document.createElement('canvas');
       this.pip.className = 'pd-pip';
@@ -624,8 +770,15 @@ class Game {
     if (!this.paused) {
       const mv = swing.move();
       const cam = this.o.cam;
-      const stroke = swing.take() ?? (cam ? camera.take(0) : null);
-      const stroke2 = cam && this.o.me2 ? camera.take(1) : null;
+      // Live arms: once per frame (they're sampled at this moment, then held for this frame's ticks).
+      const arm0 = this.motion ? liveArm(0, this.fp) : null;
+      const arm1 = this.motion && this.o.me2 ? liveArm(1) : null;
+      // Strokes: the mouse; in 1:1 play the live racket's swings (the camera's gesture reader is
+      // drained so it doesn't double up); in gesture play, the camera's gestures.
+      const gest0 = cam ? camera.take(0) : null;
+      const gest1 = cam && this.o.me2 ? camera.take(1) : null;
+      const stroke = swing.take() ?? (this.motion ? liveSwing(0, arm0) : gest0);
+      const stroke2 = this.o.me2 ? (this.motion ? liveSwing(1, arm1) : gest1) : null;
       for (const st of [stroke, stroke2]) if (st) this.lastStroke = { s: st, at: performance.now() };
       const auto = cam || swing.settings.auto;
       if (sim) {
@@ -633,16 +786,21 @@ class Game {
         let first = true;
         while (this.acc >= TICK) {
           this.acc -= TICK;
-          const inputs = new Map<string, Input>([[this.o.me, { mx: mv.mx, mz: mv.mz, stroke: first ? stroke : null, auto, arm: this.motion ? liveArm(0) : null }]]);
-          if (this.o.me2) inputs.set(this.o.me2, { mx: 0, mz: 0, stroke: first ? stroke2 : null, auto: true, arm: this.motion ? liveArm(1) : null });
+          this.prevF = this.curF;
+          const inputs = new Map<string, Input>([[this.o.me, { mx: mv.mx, mz: mv.mz, stroke: first ? stroke : null, auto, arm: arm0 }]]);
+          if (this.o.me2) inputs.set(this.o.me2, { mx: 0, mz: 0, stroke: first ? stroke2 : null, auto: true, arm: arm1 });
           first = false;
           sim.step(inputs);
           for (const e of sim.events) this.event(e);
           sim.events.length = 0;
+          this.curF = readFrame(writeFrame(sim));
         }
-        this.frame = readFrame(writeFrame(sim));
+        // Draw between the last two physics steps (the sim ticks at 120 Hz, the screen at its own rate):
+        // without this, movement advances in uneven steps — judder you'd feel most in first person.
+        if (!this.curF) this.curF = readFrame(writeFrame(sim));
+        this.frame = this.prevF ? lerpFrame(this.prevF, this.curF, this.acc / TICK) : this.curF;
       } else if (net) {
-        net.input({ mx: mv.mx, mz: mv.mz, auto }, stroke, this.motion ? liveArm(0) : null);
+        net.input({ mx: mv.mx, mz: mv.mz, auto }, stroke, arm0);
         this.frame = this.interpolated();
       }
     }
@@ -665,16 +823,33 @@ class Game {
     const myServe = this.frame.phase === 'serve' && (server === this.o.me || server === this.o.me2);
     let hint = '';
     if (this.o.cam) {
-      const lost = [0, ...(this.o.me2 ? [1] : [])].filter((i) => !camera.sees(i));
+      const lost = [0, ...(this.o.me2 ? [1] : [])].filter((i) => !camera.sees(i) && !phones.live(i));
       hint = lost.length ? `Can't see ${lost.map((i) => `P${i + 1}`).join(' & ')} — step back into the camera` : myServe ? `${this.o.me2 && server === this.o.me2 ? 'P2' : this.o.me2 ? 'P1' : 'Your'} serve — ${this.motion ? 'swing through the ball' : 'swing your racket'}!` : '';
     } else hint = !swing.locked ? 'Click the court to grab the mouse · move the mouse to swing' : myServe ? 'Your serve — swing the mouse!' : '';
     this.hud.setHint(this.paused ? '' : hint);
+    if (this.view.cut) {
+      this.view.cut = false;
+      this.fade();
+    }
     getRenderer().render(this.view.scene, this.view.camera);
     if (this.frame.phase === 'over') {
       this.overT += dt;
       if (this.overT > 3 && !this.paused) this.end();
     }
   };
+
+  /** A quick blink to black (first person moving to a new point's position). */
+  private fade(): void {
+    let f = ui.querySelector('.pd-fade') as HTMLDivElement | null;
+    if (!f) {
+      f = document.createElement('div');
+      f.className = 'pd-fade';
+      ui.appendChild(f);
+    }
+    f.classList.remove('go');
+    void f.offsetWidth;
+    f.classList.add('go');
+  }
 
   /** Online: render a little in the past, between the two frames around that moment. */
   private interpolated(): Frame {
@@ -693,12 +868,17 @@ class Game {
   private event(e: MatchEvent): void {
     const defs = this.o.defs;
     switch (e.k) {
-      case 'hit':
+      case 'hit': {
         this.rallyHits++;
+        // The phone that hit it clicks.
+        const who = defs[e.p]?.id;
+        const slot = who === this.o.me ? 0 : who === this.o.me2 ? 1 : -1;
+        if (slot >= 0 && phones.live(slot)) phones.hit(slot, e.power);
         audio.hit(e.power, e.shot === 'smash' || e.shot === 'bandeja' || e.shot === 'vibora');
         this.hud.shotName(e.shot, e.power);
         if (e.shot === 'smash' && e.power > 0.9) this.view.shakeCamera(0.6);
         break;
+      }
       case 'whiff':
         audio.swish();
         break;
@@ -794,7 +974,11 @@ async function startLocal(cam: 0 | 1 | 2): Promise<void> {
   camCount = cam;
   void audio.init();
   await loading('Warming up…');
-  if (cam) await camera.start(cam, profile.camAcc, profile.camHandTrack).catch(() => undefined);
+  // Phone-only tracking with every camera player holding a phone: the webcam stays off (nothing to
+  // track, and the game gets the whole graphics chip).
+  const phoneOnly = cam > 0 && profile.camStyle === 'motion' && profile.camTrack === 'phone' && phones.live(0) && (cam < 2 || phones.live(1));
+  if (phoneOnly) camera.stop();
+  else if (cam) await camera.start(cam, profile.camAcc, profile.camHandTrack).catch(() => undefined);
   // Two at the camera: you're teammates in a doubles match.
   const mode = cam === 2 ? 2 : profile.mode;
   const defs: PlayerDef[] = [];

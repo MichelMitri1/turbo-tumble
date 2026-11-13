@@ -5,7 +5,7 @@ import type { RaceEvent } from '../race/RaceTypes';
 import type { RacerSetup } from '../race/RaceSimulation';
 
 /** Bumped whenever the wire format changes; mismatched clients are refused. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export { DEFAULT_SERVER_PORT } from './port';
 export const ROOM_NAME = 'race';
 

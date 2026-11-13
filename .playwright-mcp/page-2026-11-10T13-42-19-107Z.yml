@@ -1,0 +1,4 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e4]: Loading test subjects…
+  - link "← Arcade" [ref=e6] [cursor=pointer]:
+    - /url: /

@@ -326,7 +326,7 @@ function makeVisual(def: MoverDefinition, index: number, field: MoverField, mats
   }
 }
 
-const SPACE = new Set(['space', 'starlight', 'comet', 'prism', 'sky']);
+const SPACE = new Set(['space', 'starlight', 'comet', 'prism', 'sky', 'ringworld', 'nebula', 'blackhole', 'spire', 'station']);
 
 /** The rolling hazard wears the course: hay bales, snowballs, tumbleweeds, lava rocks, barrels… */
 function rollerSkin(ctx: BuildContext, def: MoverDefinition, mats: Mats): Object3D {

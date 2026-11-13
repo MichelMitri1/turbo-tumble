@@ -32,7 +32,7 @@ const RACER_COUNTS = [4, 6, 8, 12] as const;
 
 const MODES: Array<{ id: MenuMode; title: string; blurb: string; icon: string }> = [
   { id: 'race', title: 'Single Race', blurb: 'One race against the CPU field', icon: '🏁' },
-  { id: 'grandprix', title: 'Grand Prix', blurb: 'Four races · points decide the cup', icon: '🏆' },
+  { id: 'grandprix', title: 'Grand Prix', blurb: 'A cup of races · points decide the cup', icon: '🏆' },
   { id: 'timetrial', title: 'Time Trial', blurb: 'Race the clock and your ghost', icon: '⏱️' },
   { id: 'online', title: 'Online', blurb: 'Room codes · or LAN on your Wi-Fi', icon: '🌐' },
 ];

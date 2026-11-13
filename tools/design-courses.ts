@@ -20,13 +20,14 @@ type Straight = { t: 'str'; len: number; tag?: string };
 type P = Turn | Straight;
 
 const HW = { easy: 10.5, medium: 9, hard: 7.6 } as const;
+const hwOf = (r: Recipe): number => r.hw ?? HW[r.difficulty];
 const SHOULDER = { easy: 6, medium: 6, hard: 4 } as const;
 const HAIRPIN_R = { easy: [21, 26], medium: [19, 24], hard: [15, 20] } as const;
 const MIN_R = { easy: 30, medium: 24, hard: 18 } as const;
 
 function pieces(rng: SeededRandom, recipe: Recipe, piece: Piece, dir: 1 | -1): P[] {
   const d = recipe.difficulty;
-  const minR = MIN_R[d];
+  const minR = MIN_R[d] + (recipe.space ? 5 : 0);
   const r = (a: number, b: number): number => Math.round(rng.range(a, b));
   const turn = (deg: number, rad: number, dd: 1 | -1, tag?: string): Turn => ({ t: 'turn', deg: Math.round(deg), r: rad, dir: dd, ...(tag ? { tag } : {}) });
   const str = (len: number, tag?: string): Straight => ({ t: 'str', len: Math.round(len), ...(tag ? { tag } : {}) });
@@ -34,19 +35,21 @@ function pieces(rng: SeededRandom, recipe: Recipe, piece: Piece, dir: 1 | -1): P
     case 'kink':
       return [turn(rng.range(12, 30), r(90, 160), dir)];
     case 'sweeper':
-      return [turn(rng.range(35, 100), r(55, 120), dir)];
+      return [turn(rng.range(35, 100), recipe.twisty ? r(42, 80) : r(55, 120), dir)];
     case 'corner':
       return [turn(rng.range(55, 130), r(minR + 4, minR + 28), dir)];
     case 'tight':
       return [turn(rng.range(80, 140), r(minR, minR + 10), dir)];
     case 'hairpin': {
-      const [a, b] = HAIRPIN_R[d];
+      // Open-edged space roads: no wall to lean on, so roomier hairpins.
+      const [a, b] = recipe.space ? [25, 30] : HAIRPIN_R[d];
       return [str(rng.range(40, 70), 'hpIn'), turn(rng.range(165, 195), r(a, b), dir, 'hairpin'), str(rng.range(40, 70), 'hpOut')];
     }
     case 'esses': {
       const a1 = rng.range(35, 85);
       const a2 = a1 * rng.range(0.7, 1.3);
-      return [turn(a1, r(minR + 6, 70), dir), ...(rng.next() < 0.5 ? [str(rng.range(8, 25))] : []), turn(a2, r(minR + 6, 70), (-dir) as 1 | -1)];
+      const er = recipe.twisty ? 50 : 70;
+      return [turn(a1, r(minR + 6, er), dir), ...(rng.next() < 0.5 ? [str(rng.range(8, 25))] : []), turn(a2, r(minR + 6, er), (-dir) as 1 | -1)];
     }
     case 'chicane': {
       const a = rng.range(28, 42);
@@ -54,11 +57,25 @@ function pieces(rng: SeededRandom, recipe: Recipe, piece: Piece, dir: 1 | -1): P
       return [turn(a, rr, dir), str(rng.range(5, 12)), turn(a * 2, rr, (-dir) as 1 | -1), str(rng.range(5, 12)), turn(a, rr, dir)];
     }
     case 'compound': {
-      const r1 = r(60, 110);
+      const r1 = recipe.twisty ? r(45, 80) : r(60, 110);
       return [turn(rng.range(30, 60), r1, dir), turn(rng.range(50, 100), r(minR + 2, minR + 20), dir)];
     }
     case 'carousel':
       return [turn(rng.range(220, 260), r(34, 46), dir)];
+    case 'square':
+      // A city block corner: 90° and tight.
+      return [turn(rng.range(84, 96), r(minR, minR + 6), dir)];
+    case 'banked':
+      // A speedway sweep: long, wide and fast.
+      return [turn(rng.range(120, 190), r(75, 115), dir)];
+    case 'slalom': {
+      const n = 3 + Math.floor(rng.next() * 2);
+      const a = rng.range(30, 48);
+      const rr = r(minR + 8, minR + 22);
+      const out: P[] = [];
+      for (let k = 0; k < n; k++) out.push(turn(k === 0 || k === n - 1 ? a : a * 2, rr, (k % 2 ? -dir : dir) as 1 | -1));
+      return out;
+    }
   }
 }
 
@@ -167,7 +184,7 @@ function generate(recipe: Recipe, rng: SeededRandom): Layout | null {
     for (const [k, w] of mix) if ((x -= w) <= 0) return k;
     return mix[0]![0];
   };
-  const target = (f: number): number => (recipe.figure8 ? (f < 0.5 ? 540 * f : 270 - 540 * (f - 0.5)) : 360 * f) * dir;
+  const target = (f: number): number => (recipe.figure8 ? (f < 0.5 ? 540 * f : 270 - 540 * (f - 0.5)) : (recipe.loop ? 720 : 360) * f) * dir;
   let heading = 0;
   let len = ps[0]!.t === 'str' ? ps[0]!.len : 0;
   const L = recipe.length;
@@ -175,17 +192,17 @@ function generate(recipe: Recipe, rng: SeededRandom): Layout | null {
   let hairpins = 0;
   const f = recipe.features;
   // Long straights for jumps / streams / tunnels and hairpins for shortcuts are guaranteed.
-  let longs = (f.gapJumps ?? 0) + (f.jumps ?? 0) + (f.tunnels ?? 0) + 1;
+  let longs = (f.gapJumps ?? 0) + (f.jumps ?? 0) + (f.tunnels ?? 0) + (f.launches?.length ?? 0) + 1;
   // Kickers and trick bumps need a medium straight each.
-  let mediums = (f.kickers ?? 0) + (f.bumps ?? 0) + (f.streams?.n ?? 0);
+  let mediums = (f.kickers ?? 0) + (f.bumps ?? 0) + (f.streams?.n ?? 0) + (f.drops?.n ?? 0);
   const forced: Piece[] = Array.from({ length: f.shortcuts ?? 0 }, () => 'hairpin' as const);
   while (len < L * 0.88) {
-    if (!lastWasStraight && rng.next() < 0.55) {
+    if (!lastWasStraight && rng.next() < (recipe.twisty ? 0.42 : 0.55)) {
       // Feature straights get likelier as the lap fills up (short laps have few slots).
       const left = Math.max(1, L * 0.88 - len);
       const long = longs > 0 && rng.next() < Math.max(0.45, (longs * 260) / left);
       const medium = !long && mediums > 0 && rng.next() < Math.max(0.4, (mediums * 200) / left);
-      const s = Math.round(long ? rng.range(130, 165) : medium ? rng.range(70, 95) : rng.range(25, 90));
+      const s = Math.round(long ? rng.range(130, 165) : medium ? rng.range(70, 95) : recipe.straights ? rng.range(...recipe.straights) : recipe.twisty ? rng.range(22, 55) : rng.range(25, 90));
       if (long) longs--;
       if (medium) mediums--;
       ps.push({ t: 'str', len: s, ...(long ? { tag: 'long' } : medium ? { tag: 'mid' } : {}) });
@@ -194,7 +211,7 @@ function generate(recipe: Recipe, rng: SeededRandom): Layout | null {
       continue;
     }
     let piece = forced.length && rng.next() < Math.max(0.3, (forced.length * 400) / Math.max(1, L * 0.88 - len)) ? forced.pop()! : pick();
-    if (piece === 'hairpin' && hairpins >= 3) piece = 'corner';
+    if (piece === 'hairpin' && hairpins >= (recipe.maxHairpins ?? 3)) piece = 'corner';
     // Choose the direction that keeps the heading near the target (mostly).
     const fr = len / L;
     const want = target(Math.min(1, fr + 0.08)) - heading;
@@ -208,13 +225,13 @@ function generate(recipe: Recipe, rng: SeededRandom): Layout | null {
     }
     if (piece === 'hairpin') hairpins++;
     lastWasStraight = add[add.length - 1]!.t === 'str';
-    if (Math.abs(heading - target(len / L)) > 230) return null;
+    if (Math.abs(heading - target(len / L)) > (recipe.loop ? 300 : 230)) return null;
   }
   if (longs > 0 || mediums > 0 || forced.length) return null;
   // Final corner brings the total turn to ±360 (or 0 for a figure-8).
-  const goal = recipe.figure8 ? 0 : 360 * dir;
+  const goal = recipe.figure8 ? 0 : (recipe.loop ? 720 : 360) * dir;
   const rest = goal - heading;
-  if (Math.abs(rest) > 170 || Math.abs(rest) < 15) return null;
+  if (Math.abs(rest) > (recipe.loop ? 260 : 170) || Math.abs(rest) < 15) return null;
   if (!lastWasStraight) ps.push({ t: 'str', len: Math.round(rng.range(30, 80)) });
   ps.push({ t: 'turn', deg: Math.round(Math.abs(rest)), r: Math.round(rng.range(MIN_R[recipe.difficulty] + 10, 75)), dir: rest > 0 ? 1 : -1 });
   // Exact angle sum after rounding.
@@ -230,9 +247,9 @@ function generate(recipe: Recipe, rng: SeededRandom): Layout | null {
   const end = pts[pts.length - 1]!;
   const length = end.s;
   if (Math.hypot(end.x, end.z) > 12 || Math.abs(length - L) > L * 0.12) return null;
-  const clearance = 2 * (HW[recipe.difficulty] + SHOULDER[recipe.difficulty]) + 6;
+  const clearance = 2 * (hwOf(recipe) + SHOULDER[recipe.difficulty]) + 6;
   const pairs = closePairs(pts, clearance, length);
-  if (recipe.figure8 ? !oneCrossing(pts, pairs) : pairs.length) return null;
+  if (recipe.figure8 || recipe.loop ? !oneCrossing(pts, pairs) : pairs.length) return null;
   const xs = pts.map((p) => p.x);
   const zs = pts.map((p) => p.z);
   return { ps, pts, length, adjust, bbox: { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...zs) - Math.min(...zs) } };
@@ -256,14 +273,16 @@ function oneCrossing(pts: Layout['pts'], pairs: Array<[number, number]>): boolea
 function score(l: Layout, recipe: Recipe): number {
   const aspect = Math.max(l.bbox.w, l.bbox.h) / Math.max(1, Math.min(l.bbox.w, l.bbox.h));
   const turns = l.ps.filter((p) => p.t === 'turn').length;
-  return Math.abs(l.length - recipe.length) / 50 + l.adjust / 120 + Math.max(0, aspect - 1.6) * 3 - turns * 0.08;
+  return Math.abs(l.length - recipe.length) / 50 + l.adjust / 120 + Math.max(0, aspect - 1.6) * 3 - turns * (recipe.twisty ? 0.5 : 0.08);
 }
 
 // ------------------------------------------------------------------ features
 
 type Seg = Record<string, unknown>;
 
-function toSegs(l: Layout, recipe: Recipe, rng: SeededRandom): { segs: Seg[]; shortcuts: Seg[]; log: string[]; missing: number } {
+function toSegs(layout: Layout, recipe: Recipe, rng: SeededRandom): { segs: Seg[]; shortcuts: Seg[]; log: string[]; missing: number } {
+  // Work on a copy (rolling courses split straights; candidates are scored repeatedly).
+  const l: Layout = { ...layout, ps: layout.ps.map((p) => ({ ...p })) };
   const log: string[] = [];
   let missing = 0;
   const segs: Seg[] = l.ps.map((p) => (p.t === 'str' ? { s: p.len } : p.dir > 0 ? { R: p.deg, r: p.r } : { L: p.deg, r: p.r }));
@@ -296,7 +315,7 @@ function toSegs(l: Layout, recipe: Recipe, rng: SeededRandom): { segs: Seg[]; sh
     }
   };
   const f = recipe.features;
-  const hw = HW[recipe.difficulty];
+  const hw = hwOf(recipe);
   const gentle = (i: number): boolean => {
     const p = l.ps[i]!;
     return p.t === 'turn' && p.r >= 45 && p.deg <= 80;
@@ -325,6 +344,12 @@ function toSegs(l: Layout, recipe: Recipe, rng: SeededRandom): { segs: Seg[]; sh
       log.push(`${recipe.id}: only ${n}/${f.shortcuts} shortcuts`);
       missing += f.shortcuts - n;
     }
+  }
+  for (const [k, ln] of (f.launches ?? []).entries()) {
+    choose((i) => isStr(i) && lenOf(i) >= 105, 1, `launcher ${k}`, (i) => {
+      segs[i]!.launch = { kind: ln.kind, ...(ln.apex !== undefined ? { apex: ln.apex } : {}) };
+      segs[i]!.__fixed = ln.rise ?? 0;
+    }, 'free', true);
   }
   choose((i) => isStr(i) && lenOf(i) >= 118, f.gapJumps ?? 0, 'gap jumps', (i, k) => {
     const big = Boolean(f.bigGap) && k === 0;
@@ -364,54 +389,144 @@ function toSegs(l: Layout, recipe: Recipe, rng: SeededRandom): { segs: Seg[]; sh
   }
   choose((i) => (isStr(i) && lenOf(i) >= 45) || (gentle(i) && lenOf(i) >= 45), f.hazards ?? 0, 'hazard sets', (i) => (segs[i]!.hazards = 2), 'soft');
   choose((i) => isStr(i) && lenOf(i) >= 55, f.boosts ?? 0, 'boosts', (i) => (segs[i]!.boost = true), 'soft');
+  if (f.drops) choose((i) => isStr(i) && lenOf(i) >= 58 && Object.keys(segs[i]!).length === 1, f.drops.n, 'drops', (i) => (segs[i]!.__drop = f.drops!.height), 'soft', true);
+  if (f.zones) {
+    const z = f.zones;
+    choose((i) => !segs[i]!.launch && lenOf(i) >= 40, z.n, 'levitation fields', (i) => {
+      segs[i]!.zone = { gravity: z.gravity };
+      // A field spans a couple of segments.
+      if (i + 1 < segs.length - 1 && !segs[i + 1]!.launch) segs[i + 1]!.zone = { gravity: z.gravity };
+    }, 'soft');
+  }
+  // Drops: the road ends at a ledge and carries on far below — you fly off it.
+  for (let i = segs.length - 2; i > 0; i--) {
+    const h = segs[i]!.__drop as number | undefined;
+    if (h === undefined) continue;
+    delete segs[i]!.__drop;
+    const L = lenOf(i);
+    const lead = { ...segs[i]!, s: Math.round(L - 30) };
+    const ledge = { s: 6, __fixed: -h, ledge: true };
+    const landing = { s: 24, __fixed: 0 };
+    segs.splice(i, 1, lead, ledge, landing);
+    l.ps.splice(i, 1, { t: 'str', len: lead.s }, { t: 'str', len: 6 }, { t: 'str', len: 24 });
+  }
 
-  // Hills: smooth periodic altitude profile, grade-limited per segment.
+  // Hills: smooth periodic altitude profile (+ roller crests), grade-limited per segment.
   const total = l.length;
-  const ph = [rng.range(0, 6.28), rng.range(0, 6.28), rng.range(0, 6.28)];
+  const ph = [rng.range(0, 6.28), rng.range(0, 6.28), rng.range(0, 6.28), rng.range(0, 6.28)];
+  const ro = recipe.rollers;
+  const waves = ro ? Math.max(3, Math.round(total / ro.wave)) : 0;
+  const H = recipe.hills;
+  const shape = (u: number): number => {
+    switch (recipe.profile ?? 'hills') {
+      case 'flat':
+        return 0;
+      case 'mountain':
+        // Up one long side, down the other.
+        return H * (0.5 - 0.5 * Math.cos(u));
+      case 'valley':
+        return -H * (0.5 - 0.5 * Math.cos(u));
+      case 'stairs': {
+        // Terraces: steep risers between level steps.
+        const steps = 4;
+        const x = ((u / (Math.PI * 2)) * steps * 2) % (steps * 2);
+        const k = Math.floor(x);
+        const f = x - k;
+        const level = k < steps ? k + (f < 0.35 ? (f / 0.35) * (f / 0.35) * (3 - (2 * f) / 0.35) : 1) : steps * 2 - k - (f < 0.35 ? (f / 0.35) * (f / 0.35) * (3 - (2 * f) / 0.35) : 1);
+        return (H / steps) * level;
+      }
+      default:
+        return H * (0.6 * Math.sin(u + ph[0]!) + 0.3 * Math.sin(2 * u + ph[1]!) + 0.25 * Math.sin(3 * u + ph[2]!));
+    }
+  };
   const alt = (s: number): number => {
     const u = (s / total) * Math.PI * 2;
-    return recipe.hills * (0.6 * Math.sin(u + ph[0]!) + 0.3 * Math.sin(2 * u + ph[1]!) + 0.25 * Math.sin(3 * u + ph[2]!));
+    return shape(u) + (ro ? ro.amp * Math.sin(waves * u + ph[3]!) : 0);
   };
+  const grade = recipe.grade ?? 0.09;
+  // Rolling courses: plain straights split into pieces so they crest and dip along their length.
+  if (ro) {
+    const plain = (seg: Seg): boolean => Object.keys(seg).every((k) => k === 's');
+    for (let i = segs.length - 2; i > 0; i--) {
+      const seg = segs[i]!;
+      const L = lenOf(i);
+      if (!isStr(i) || !plain(seg) || L < 76) continue;
+      const n = Math.min(4, Math.floor(L / 38));
+      const parts = Array.from({ length: n }, () => ({ s: Math.round(L / n) }));
+      parts[n - 1]!.s = Math.round(L - (parts[0]!.s * (n - 1)));
+      segs.splice(i, 1, ...parts);
+      l.ps.splice(i, 1, ...parts.map((q) => ({ t: 'str' as const, len: q.s })));
+    }
+  }
+  // Hairpin shortcuts cut straight across: keep that stretch level so the cut is too.
+  const level = new Set<number>();
+  let inCut = false;
+  segs.forEach((seg, i) => {
+    const m = String(seg.mark ?? '');
+    if (/^cut\d+In$/.test(m)) inCut = true;
+    if (inCut) level.add(i);
+    if (/^cut\d+Out$/.test(m)) inCut = false;
+  });
   let s = 0;
   segs.forEach((seg, i) => {
     const L = lenOf(i);
-    if (i > 0 && !seg.jump && seg.kind !== 'tunnel') {
+    if (seg.__fixed !== undefined) {
+      const up = seg.__fixed as number;
+      delete seg.__fixed;
+      if (Math.abs(up) >= 0.3) seg.up = up;
+    } else if (i > 0 && !seg.jump && seg.kind !== 'tunnel' && !level.has(i)) {
       let up = alt(s + L) - alt(s);
-      up = Math.max(-L * 0.09, Math.min(L * 0.09, up));
+      // A segment climbs on an S-curve: its crest/dip curvature is 6·up/L². Keep that under
+      // what a kart at full speed holds without taking off (less on open-edged space roads).
+      const bend = (recipe.space ? 0.0021 : 0.0028) * L * L;
+      const lim = Math.min(L * grade, bend);
+      up = Math.max(-lim, Math.min(lim, up));
       if (Math.abs(up) >= 0.5) seg.up = Math.round(up * 10) / 10;
     }
     s += L;
   });
-  if (recipe.figure8) figure8Bridge(l, segs, lenOf);
+  if (recipe.figure8 || recipe.loop) figure8Bridge(l, segs, lenOf, (x) => alt(x) * 0.6);
+  if (recipe.rooms?.length) {
+    let acc = 0;
+    const outdoor = new Set(['cannon', 'airlock', 'beam', 'geyser', 'spring']);
+    segs.forEach((seg, i) => {
+      // Flights across open space (airlock cannons) leave the building.
+      if (!(seg.launch && outdoor.has((seg.launch as { kind: string }).kind))) seg.room = recipe.rooms![Math.min(recipe.rooms!.length - 1, Math.floor((acc / total) * recipe.rooms!.length))]!;
+      acc += lenOf(i);
+    });
+  }
   return { segs, shortcuts, log, missing };
 }
 
-/** Raise the segment over the crossing (a level overpass with ramps either side). */
-function figure8Bridge(l: Layout, segs: Seg[], lenOf: (i: number) => number): void {
+/** Raise the segment over the crossing (a level overpass with ramps either side), on top of the course's own profile. */
+function figure8Bridge(l: Layout, segs: Seg[], lenOf: (i: number) => number, base: (s: number) => number = () => 0): void {
   const pairs = closePairs(l.pts, 30, l.length);
-  const [i] = pairs[Math.floor(pairs.length / 2)]!;
+  const [i, j] = pairs[Math.floor(pairs.length / 2)]!;
   const sx = l.pts[i]!.s;
+  const sLow = l.pts[j]!.s;
   const starts: number[] = [];
   let acc = 0;
   segs.forEach((_, k) => {
     starts.push(acc);
     acc += lenOf(k);
   });
-  const k = starts.findIndex((st, j) => sx >= st && sx < st + lenOf(j));
+  const k = starts.findIndex((st, jj) => sx >= st && sx < st + lenOf(jj));
   const top0 = starts[k]!;
   const top1 = top0 + lenOf(k);
-  const H = 13;
+  // Enough height over the lower branch whatever the profile does there.
+  const H = Math.min(26, Math.max(13, 11 + base(sLow) - base(sx)));
   const ramp = 190;
-  const alt = (s: number): number => {
+  const bridge = (s: number): number => {
     if (s >= top0 && s <= top1) return H;
     const cyc = (x: number): number => ((x % l.length) + l.length) % l.length;
     const d = Math.min(cyc(top0 - s), cyc(s - top1));
     return d >= ramp ? 0 : (H * (1 + Math.cos((Math.PI * d) / ramp))) / 2;
   };
+  const alt = (s: number): number => bridge(s) + base(s);
   // The raised segment is a bridge: the terrain drops away under it for the road below.
   segs[k]!.kind = 'bridge';
-  segs.forEach((seg, j) => {
-    const up = alt(starts[j]! + lenOf(j)) - alt(starts[j]!);
+  segs.forEach((seg, jj) => {
+    const up = alt(starts[jj]! + lenOf(jj)) - alt(starts[jj]!);
     if (Math.abs(up) >= 0.3) seg.up = Math.round(up * 10) / 10;
     else delete seg.up;
   });
@@ -441,7 +556,9 @@ for (const recipe of RECIPES) {
   let best: Layout | null = null;
   let bestScore = Infinity;
   let found = 0;
-  for (let tries = 0; tries < 400000 && found < 120; tries++) {
+  const tour2 = recipe.seed >= 70;
+  const budget = recipe.twisty || tour2 ? 3_000_000 : 400000;
+  for (let tries = 0; tries < budget && found < (recipe.twisty || tour2 ? 400 : 120); tries++) {
     const l = generate(recipe, rng);
     if (!l) continue;
     found++;

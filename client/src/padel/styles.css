@@ -838,3 +838,64 @@ body {
 .pd-calrow {
   flex-wrap: wrap;
 }
+.pd-phone {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(231, 245, 58, 0.45);
+  background: linear-gradient(135deg, rgba(231, 245, 58, 0.1), rgba(61, 139, 255, 0.08));
+}
+.pd-phone small {
+  color: var(--dim);
+  margin-left: 6px;
+}
+.pd-phone-body {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-top: 8px;
+}
+.pd-phone-body canvas {
+  flex: none;
+  border-radius: 8px;
+  background: #fff;
+}
+.pd-phone-info p {
+  margin: 0 0 6px;
+  font-size: 15px;
+  color: var(--dim);
+  line-height: 1.3;
+}
+.pd-phone-info b {
+  color: #fff;
+}
+.pd-phone-info code {
+  display: block;
+  font-size: 11px;
+  color: var(--dim);
+  word-break: break-all;
+  user-select: text;
+}
+.pd-phone-row {
+  font-size: 16px;
+  margin: 2px 0;
+}
+
+.pd-fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none !important;
+}
+.pd-fade.go {
+  animation: pd-fade 0.35s ease-out;
+}
+@keyframes pd-fade {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

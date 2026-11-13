@@ -43,6 +43,10 @@ export interface Stroke {
   lob: boolean;
   /** Timing assist (camera swings): a stroke up to this many seconds early waits for the ball. */
   hold?: number;
+  /** The player's own spin (−1 slice … +1 topspin), read off a live racket's face and path. */
+  spin?: number;
+  /** Aimed by the racket face (a live racket): timing barely shifts it — the face already did. */
+  face?: boolean;
 }
 
 export interface Input {
@@ -302,7 +306,9 @@ export class MatchSim {
       if (!p.def.human) return;
       p.arm = inp.arm ?? null;
       if (!p.arm) p.rel = null;
-      else return; // the live racket plays its own shots (see liveContact)
+      // Strict 1:1 (no hit assist): only the racket itself meeting the ball counts (see liveContact).
+      // With the assist, a live swing in time also plays its stroke, Wii-style.
+      else if (!assisted(p)) return;
       if (inp.stroke) {
         // Timing assist: an early swing waits until the ball is the ideal moment away.
         const c = inp.stroke.hold && this.phase === 'rally' ? this.brain.contactFor(i) : null;
@@ -329,12 +335,16 @@ export class MatchSim {
     if (this.phase === 'serve' && live) {
       // A live server: the ball hangs at waist height beside them — swing through it to serve.
       const st = live.team;
-      const spot = bodyToWorld(live.facing, [0.55 * (live.arm!.side === 2 ? -1 : 1), 0.8, 0.4], [live.pos[0], 0, live.pos[1]]);
+      // (In first person, higher and further out in front, where you can see it.)
+      const fp = !!live.arm!.len;
+      const spot = bodyToWorld(live.facing, [(fp ? 0.42 : 0.55) * (live.arm!.side === 2 ? -1 : 1), fp ? 1.05 : 0.8, fp ? 0.62 : 0.4], [live.pos[0], 0, live.pos[1]]);
       this.ball.pos.splice(0, 3, spot[0], spot[1] + Math.sin(this.phaseT * 3) * 0.04, spot[2]);
       this.ball.vel.splice(0, 3, 0, 0, 0);
       void st;
-      if (this.phaseT > 0.6 && live.touch >= 0 && Math.hypot(...live.arm!.vel) > 1.5) {
-        const s = this.liveStroke(live);
+      // Serve: swing through the ball — or, with the assist, any swing.
+      const assistS = assisted(live) && this.phaseT > 0.6 ? strokes.get(this.server) : undefined;
+      if (assistS || (this.phaseT > 0.6 && live.touch >= 0 && Math.hypot(...live.arm!.vel) > 1.5)) {
+        const s = assistS ? { ...assistS, power: Math.max(0.3, assistS.power) } : this.liveStroke(live);
         s.lob = false;
         this.serveIntent = s;
         live.swing = { t: 0, kind: 'serve', stroke: s, hit: false };
@@ -367,7 +377,10 @@ export class MatchSim {
         p.swing = { t: 0, kind: this.swingKind(p), stroke: s, hit: false };
         this.events.push({ k: 'swing', p: i, kind: p.swing.kind });
       }
-      this.players.forEach((p, i) => (p.arm ? this.liveContact(p, i) : this.contact(p, i)));
+      this.players.forEach((p, i) => {
+        if (p.arm) this.liveContact(p, i);
+        if (!p.arm || assisted(p)) this.contact(p, i);
+      });
       // The ball.
       this.ballEvents.length = 0;
       const oz = this.ball.pos[2];
@@ -468,10 +481,13 @@ export class MatchSim {
       const dx = p.target[0] - p.pos[0];
       const dz = p.target[1] - p.pos[1];
       const d = Math.hypot(dx, dz);
-      const sp = Math.min(p.maxSpeed * this.brain.speedOf(i), d * 6);
-      want = d > 0.02 ? [(dx / d) * sp, (dz / d) * sp] : [0, 0];
+      // Ease into the spot (no wobbling round it).
+      const sp = Math.min(p.maxSpeed * this.brain.speedOf(i), d * 4.5);
+      want = d > 0.05 ? [(dx / d) * sp, (dz / d) * sp] : [0, 0];
     } else want = [0, 0];
-    const k = Math.min(1, ACCEL * TICK / Math.max(0.001, Math.hypot(want[0] - p.vel[0], want[1] - p.vel[1])));
+    // A live (camera) player is your own body: gentler starts and stops, so your view glides.
+    const accel = p.arm ? 10 : ACCEL;
+    const k = Math.min(1, accel * TICK / Math.max(0.001, Math.hypot(want[0] - p.vel[0], want[1] - p.vel[1])));
     p.vel[0] += (want[0] - p.vel[0]) * Math.min(1, k * 1.0);
     p.vel[1] += (want[1] - p.vel[1]) * Math.min(1, k * 1.0);
     p.pos[0] += p.vel[0] * TICK;
@@ -515,7 +531,8 @@ export class MatchSim {
     const b = this.ball.pos;
     const dx = b[0] - p.pos[0];
     const dz = b[2] - p.pos[1];
-    const reach = REACH + 0.12 * p.racket.sweet;
+    // (A live racket with the assist reaches further: its swing is your real arm, not the ideal one.)
+    const reach = (REACH + 0.12 * p.racket.sweet) * (p.arm && assisted(p) ? Math.max(1.1, p.arm.reach ?? 1) : 1);
     const top = HIGH + (sw.kind === 'oh' ? JUMP : 0);
     if (Math.hypot(dx, dz) > reach || b[1] < LOW || b[1] > top) return;
     if (sw.kind === 'oh' && b[1] > HIGH - 0.2 && p.y === 0) p.vy = 3; // jump into it
@@ -524,7 +541,7 @@ export class MatchSim {
     const timing = (sw.t - IDEAL) / (WINDOW - IDEAL);
     const awkward = (b[1] < 0.35 ? 0.35 : 0) + (sw.kind !== 'oh' && b[1] > 1.7 ? 0.25 : 0);
     const quality = 1 - Math.min(1, Math.abs(timing) * (1.2 - 0.6 * p.racket.sweet)) - awkward;
-    this.strike(p, i, sw.stroke, -timing * 0.35 * (sw.kind === 'bh' ? -1 : 1), quality);
+    this.strike(p, i, sw.stroke, -timing * (sw.stroke.face ? 0.1 : 0.35) * (sw.kind === 'bh' ? -1 : 1), quality);
   }
 
   /** The ball meets the racket: stroke → shot (with the errors that quality and pace bring). */
@@ -540,7 +557,9 @@ export class MatchSim {
     const so = sideSign((1 - p.team) as 0 | 1);
     target[0] = Math.max(-COURT.halfW + 0.3, Math.min(COURT.halfW - 0.3, target[0] + err[0]));
     target[1] = so * Math.max(0.6, Math.min(COURT.halfL - 0.9, Math.abs(target[1]) + err[1]));
-    const L = solveShot([b[0], b[1], b[2]], p.team, kind, target, Math.min(1, s.power * (0.8 + 0.25 * p.racket.power)));
+    // The player's own spin on ground strokes and volleys (overheads keep theirs).
+    const spin = s.spin !== undefined && (kind === 'drive' || kind === 'volley' || kind === 'chiquita' || kind === 'lob') ? s.spin : 0;
+    const L = solveShot([b[0], b[1], b[2]], p.team, kind, target, Math.min(1, s.power * (0.8 + 0.25 * p.racket.power)), spin);
     // Execution: a little off in launch angle too (that's what finds the net or sails it long).
     const lvl = p.def.human ? 0.5 : this.brain.errorOf(i);
     const sig = Math.hypot(err[0], err[1]) / 14 + (1 - quality) * 0.012 * lvl;
@@ -824,5 +843,8 @@ export class MatchSim {
     return this.brain.contactFor(i);
   }
 }
+
+/** A live (camera / phone) racket with the hit assist on: timed swings count, not just touches. */
+export const assisted = (p: Player): boolean => !!p.arm && (p.arm.reach ?? 1) >= 1;
 
 export const sideOfZ = (z: number): 0 | 1 => (z < 0 ? 0 : 1);
