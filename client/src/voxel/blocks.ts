@@ -40,7 +40,7 @@ export interface BlockDef {
   boxes?: (meta: number, conn: number) => Box[];
   collision?: (meta: number, conn: number) => Box[];
   select?: (meta: number) => Box;
-  connects?: boolean; fullFaces?: boolean; rotTop?: boolean; climbable?: boolean; gravity?: boolean;
+  connects?: boolean; /** A door (its hinge side comes from its neighbours, through `conn`). */ door?: boolean; fullFaces?: boolean; rotTop?: boolean; climbable?: boolean; gravity?: boolean;
   /** Animated 8-frame emissive texture (fire, portals). */
   anim?: boolean;
   /** Counts as water for swimming/rendering (kelp, seagrass, coral). */
@@ -201,11 +201,12 @@ add('ladder', 'Ladder', 'ladder', {
   ...wood(0.4), shape: 'boxes', opaque: false, opacity: 0, cutout: true, climbable: true, solid: false,
   boxes: (m) => [rotBox([0, 0, 0.8, 16, 16, 0.8, 48], m & 3)], select: (m) => rotBox([0, 0, 0, 16, 16, 3], m & 3),
 });
-const doorBox = (m: number): Box => rotBox(m & 4 ? [0, 0, 0, 3, 16, 16] : [0, 0, 0, 16, 16, 3], m & 3);
+/** A door leaf: shut across the near edge; open it swings about its hinge — the other corner when it's the mirrored leaf of a pair (see World.doorMirror). */
+const doorBox = (m: number, mirror = 0): Box => rotBox(m & 4 ? (mirror & 1 ? [13, 0, 0, 16, 16, 16] : [0, 0, 0, 3, 16, 16]) : [0, 0, 0, 16, 16, 3], m & 3);
 add('oak_door', 'Oak Door', 'door_bottom', {
-  ...wood(3), shape: 'boxes', opaque: false, opacity: 0, cutout: true, texMode: 'meta', item: 'oak_door',
+  ...wood(3), shape: 'boxes', opaque: false, opacity: 0, cutout: true, texMode: 'meta', item: 'oak_door', connects: true, door: true,
   metaTex: Array.from({ length: 16 }, (_, m) => texList(m & 8 ? 'door_top' : 'door_bottom')),
-  boxes: (m) => [doorBox(m)], select: doorBox, drops: () => one('oak_door'),
+  boxes: (m, conn) => [doorBox(m, conn)], drops: () => one('oak_door'),
 });
 add('bed', 'Red Bed', 'bed_side', {
   hardness: 0.2, sound: 'wood', shape: 'boxes', opaque: false, opacity: 0, cutout: true, texMode: 'meta', item: 'bed', rotTop: true,

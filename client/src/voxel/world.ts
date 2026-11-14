@@ -19,6 +19,9 @@ export const ckey = (cx: number, cz: number): number => (cx + 32768) * 65536 + (
 const DX = [1, -1, 0, 0, 0, 0], DY = [0, 0, 1, -1, 0, 0], DZ = [0, 0, 0, 0, 1, -1];
 export type Hit = { x: number; y: number; z: number; v: number; face: number; dist: number; px: number; py: number; pz: number };
 
+/** Towards a door's hinge edge, by facing. */
+const DOOR_DX = [-1, 0, 1, 0], DOOR_DZ = [0, -1, 0, 1];
+
 export class World {
   chunks = new Map<number, Chunk>();
   /** Player/simulation edits per chunk: cell index → block value. */
@@ -250,8 +253,27 @@ export class World {
   // ── Shapes ─────────────────────────────────────────────────────────────────────────────────────
   /** Fence-style connection mask: 1 south, 2 west, 4 north, 8 east. */
   conn(x: number, y: number, z: number): number {
-    const link = (ax: number, az: number): number => { const id = this.id(ax, y, az); return defs[id].connects || defs[id].key.endsWith('_fence_gate') || OPAQUE[id] ? 1 : 0; };
+    const v = this.get(x, y, z);
+    if (defs[v >> 4].door) return this.doorMirror(x, y, z, v) ? 1 : 0;
+    const link = (ax: number, az: number): number => { const id = this.id(ax, y, az); return (defs[id].connects && !defs[id].door) || defs[id].key.endsWith('_fence_gate') || OPAQUE[id] ? 1 : 0; };
     return link(x, z + 1) | (link(x - 1, z) << 1) | (link(x, z - 1) << 2) | (link(x + 1, z) << 3);
+  }
+  /**
+   * Double doors: a door whose hinge-side neighbour is another door facing the same way hangs from
+   * its other edge, so the two open away from each other. (Worked out from the neighbours, not
+   * stored: every door in every old world pairs up by itself. In a longer row they alternate.)
+   */
+  doorMirror(x: number, y: number, z: number, v = this.get(x, y, z), depth = 0): boolean {
+    const f = v & 3, n = this.get(x + DOOR_DX[f], y, z + DOOR_DZ[f]);
+    if (!defs[n >> 4].door || (n & 3) !== f || ((n ^ v) & 8)) return false;
+    return depth < 8 && !this.doorMirror(x + DOOR_DX[f], y, z + DOOR_DZ[f], n, depth + 1);
+  }
+  /** The other leaf of a double door (its x, z), or null. */
+  doorPartner(x: number, y: number, z: number): [number, number] | null {
+    const v = this.get(x, y, z), f = v & 3;
+    if (this.doorMirror(x, y, z, v)) return [x + DOOR_DX[f], z + DOOR_DZ[f]];
+    const ox = x - DOOR_DX[f], oz = z - DOOR_DZ[f], n = this.get(ox, y, oz);
+    return defs[n >> 4].door && (n & 3) === f && !((n ^ v) & 8) && this.doorMirror(ox, y, oz, n) ? [ox, oz] : null;
   }
   /** World-space collision boxes overlapping an AABB (pushed as 6 numbers each). */
   boxes(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, out: number[]): void {

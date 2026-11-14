@@ -22,7 +22,16 @@ export const LOW = 0.12;
 export const HIGH = 2.45;
 /** With a jump an overhead gets this much higher. */
 const JUMP = 0.45;
-const ACCEL = 16;
+const ACCEL = 20;
+/** A live (camera / phone) player is your own body: gentler starts and stops, so your view glides. */
+export const LIVE_ACCEL = 14;
+/** After you let go of the stick, auto-move leaves you where you put yourself for this long. */
+const MANUAL_HOLD = 0.6;
+
+/** Time to run `d` metres from standing and stop there (speed up, cruise, slow down). */
+export function travelTime(d: number, speed: number, accel: number): number {
+  return d >= (speed * speed) / accel ? d / speed + speed / accel : 2 * Math.sqrt(d / accel);
+}
 
 export interface PlayerDef {
   id: string;
@@ -83,6 +92,8 @@ export class Player {
   /** Where the brain wants this player (auto move / bots). */
   readonly target: [number, number] = [0, 0];
   auto = true;
+  /** Time left of your own positioning before auto-move takes over again. */
+  manualT = 0;
   /** An early stroke waiting for the ball (timing assist): released at `at` (match time). */
   held: { s: Stroke; at: number } | null = null;
   /** Camera motion play: the live racket arm, and the ball relative to the racket face last tick. */
@@ -252,6 +263,7 @@ export class MatchSim {
       p.held = null;
       p.rel = null;
       p.cooldown = 0;
+      p.manualT = 0;
       const s = sideSign(p.team);
       if (p === srv) this.place(p, srvX, ss * 8.2);
       else if (p.team === st) this.place(p, -srvX * 1.05, ss * 3.2);
@@ -472,22 +484,26 @@ export class MatchSim {
     const s = sideSign(p.team);
     let want: [number, number];
     const manual = p.def.human && (Math.abs(inp.mx) > 0.08 || Math.abs(inp.mz) > 0.08);
+    const accel = p.arm ? LIVE_ACCEL : ACCEL;
+    if (manual) p.manualT = MANUAL_HOLD;
+    else p.manualT = Math.max(0, p.manualT - TICK);
     if (this.phase === 'serve' || this.phase === 'toss') want = [0, 0];
     else if (manual) {
       // Team-relative stick → world: right = rightX, forward = towards the net (−s).
       const r = rightX(p.team);
       want = [inp.mx * r * p.maxSpeed, -s * inp.mz * p.maxSpeed];
-    } else if (p.auto) {
+    } else if (p.auto && p.manualT <= 0) {
       const dx = p.target[0] - p.pos[0];
       const dz = p.target[1] - p.pos[1];
       const d = Math.hypot(dx, dz);
-      // Ease into the spot (no wobbling round it).
-      const sp = Math.min(p.maxSpeed * this.brain.speedOf(i), d * 4.5);
+      // Run flat out, then brake into the spot — arriving, not creeping up on it (the speed you can
+      // still stop from in the distance left).
+      const sp = Math.min(p.maxSpeed * this.brain.speedOf(i), Math.sqrt(2 * accel * 0.8 * d), d * 9);
       want = d > 0.05 ? [(dx / d) * sp, (dz / d) * sp] : [0, 0];
     } else want = [0, 0];
-    // A live (camera) player is your own body: gentler starts and stops, so your view glides.
-    const accel = p.arm ? 10 : ACCEL;
-    const k = Math.min(1, accel * TICK / Math.max(0.001, Math.hypot(want[0] - p.vel[0], want[1] - p.vel[1])));
+    // Stopping and turning back are sharper than setting off (you plant a foot).
+    const braking = want[0] * p.vel[0] + want[1] * p.vel[1] <= 0;
+    const k = Math.min(1, (accel * (braking ? 1.5 : 1) * TICK) / Math.max(0.001, Math.hypot(want[0] - p.vel[0], want[1] - p.vel[1])));
     p.vel[0] += (want[0] - p.vel[0]) * Math.min(1, k * 1.0);
     p.vel[1] += (want[1] - p.vel[1]) * Math.min(1, k * 1.0);
     p.pos[0] += p.vel[0] * TICK;

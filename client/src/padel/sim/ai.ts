@@ -1,6 +1,6 @@
 import { COURT, sideSign } from './court';
 import { rightX } from './shots';
-import { HIGH, LOW, type MatchSim, type Stroke } from './match';
+import { HIGH, LIVE_ACCEL, LOW, travelTime, type MatchSim, type Stroke } from './match';
 
 /**
  * The padel brain: reads the ball's predicted path, picks who on each team takes it and where they
@@ -24,6 +24,8 @@ interface Plan {
   at: number;
 }
 
+/** A live player's running speed (× the usual top speed): you only swing, so your legs are the game's. */
+const LIVE_SPEED = 1.2;
 /** Standing this far from the ball's line puts it on the forehand. */
 const SIDE = 0.7;
 
@@ -44,7 +46,9 @@ export class Brain {
     return LEVELS[this.m.players[i]!.def.level ?? 'intermediate'];
   }
   speedOf(i: number): number {
-    return this.m.players[i]!.def.human ? 1 : this.level(i).speed;
+    const p = this.m.players[i]!;
+    // A live (camera / phone) player can't run themselves: auto-move gives them a pro's legs.
+    return p.def.human ? (p.arm ? LIVE_SPEED : 1) : this.level(i).speed;
   }
   errorOf(i: number): number {
     return this.level(i).error;
@@ -114,7 +118,7 @@ export class Brain {
     const s = sideSign(team);
     const incoming = m.lastTeam !== team && m.lastTeam >= 0;
     let taker = -1;
-    let best: (Plan & { cost: number }) | null = null;
+    let best: (Plan & { cost: number; late?: boolean }) | null = null;
     if (incoming) {
       for (const i of idx) {
         const c = this.bestContact(i);
@@ -122,7 +126,9 @@ export class Brain {
         // Whoever has it already keeps it unless the partner is clearly better placed; the zone breaks
         // ties. A human gets first call on anything in their half (it's their game; the bot covers).
         const human = m.players[i]!.def.human;
-        const bias = (i === this.takerOf[team] ? 0.3 : 0) + (this.inZone(i, c.x) ? (human ? 0.45 : 0.15) : 0);
+        // A live player gets every ball on their side they can make: you're there to hit, not to watch.
+        const p = m.players[i]!;
+        const bias = (i === this.takerOf[team] ? 0.3 : 0) + (this.inZone(i, c.x) ? (human ? (p.arm && !c.late ? 1.2 : 0.45) : 0.15) : 0);
         if (!best || c.cost - bias < best.cost) {
           best = { ...c, cost: c.cost - bias };
           taker = i;
@@ -191,7 +197,7 @@ export class Brain {
   }
 
   /** Best place to meet the ball on its predicted path: reachable in time, legal, at a good height. */
-  private bestContact(i: number): (Plan & { cost: number }) | null {
+  private bestContact(i: number): (Plan & { cost: number; late?: boolean }) | null {
     const m = this.m;
     const p = m.players[i]!;
     const team = p.team;
@@ -200,6 +206,12 @@ export class Brain {
     const speed = p.maxSpeed * this.speedOf(i);
     const back = Math.abs(p.pos[1]) > 6;
     let best: (Plan & { cost: number }) | null = null;
+    /** A live player with no ball they can be settled for: the earliest they can simply get to. */
+    let rushed: (Plan & { cost: number }) | null = null;
+    /** …and with none they can get to at all: the one they'll be nearest to — a live player still goes
+     *  for it (the ball you chase down is the one you sometimes get; the one you watch, never). */
+    let chase: (Plan & { cost: number; late: boolean }) | null = null;
+    let short = Infinity;
     const ourF = (smp: { f0: number; f1: number }) => (team === 0 ? smp.f0 : smp.f1);
     for (const smp of m.path) {
       if (smp.out) break;
@@ -212,9 +224,21 @@ export class Brain {
       let fx = smp.x - rightX(team) * this.sideOf(i);
       if (Math.abs(fx) > COURT.halfW - 0.35) fx = smp.x + rightX(team) * this.sideOf(i);
       const d = Math.hypot(fx - p.pos[0], smp.z - p.pos[1]);
-      // A live player should be there and settled before the ball (you swing from standing).
+      // A live player should be there and settled before the ball (you swing from standing): the real
+      // time to run there and stop, not just distance over speed.
       const live = !!p.arm;
-      if (react + d / speed + (live ? 0.15 : 0) > smp.t + 0.04) continue;
+      if (react + d / speed > smp.t + 0.04) {
+        const by = d - Math.max(0, smp.t - react) * speed;
+        if (live && by < short) {
+          short = by;
+          chase = { x: smp.x, y: smp.y, z: smp.z, at: m.time + smp.t, cost: smp.t + 4 + by, late: true };
+        }
+        continue;
+      }
+      if (live && react + travelTime(d, speed, LIVE_ACCEL) + 0.05 > smp.t) {
+        if (!rushed) rushed = { x: smp.x, y: smp.y, z: smp.z, at: m.time + smp.t, cost: smp.t + 2 };
+        continue;
+      }
       // Prefer waist height after the bounce from the back; up at the net take it early (volley / smash).
       // Don't dig it out of the turf from the back: let it rise (or come off the glass).
       const comfy = smp.y >= 0.55 && smp.y <= 1.45 ? 0 : smp.y > 1.85 ? (back ? 0.35 : 0.05) : smp.y < 0.4 ? (back ? 0.9 : 0.4) : 0.25;
@@ -223,7 +247,7 @@ export class Brain {
       const cost = live ? smp.t * 0.6 + comfy * 1.2 + Math.max(0, 0.5 - smp.t) * 1.5 + (smp.y > 1.75 && smp.y < 2.3 ? 0.25 : 0) : smp.t + comfy * 0.6 + (bounces === 0 && back ? 0.2 : 0);
       if (!best || cost < best.cost) best = { x: smp.x, y: smp.y, z: smp.z, at: m.time + smp.t, cost };
     }
-    return best;
+    return best ?? rushed ?? chase;
   }
 
   /** Where a player waits: side by side, up at the net or back, shading towards the ball. */
@@ -235,7 +259,8 @@ export class Brain {
     const net = this.atNet[team];
     const z = s * (net ? 3.1 : 8.0);
     const bx = m.ball.pos[0];
-    const x = solo ? bx * 0.45 : rightX(team) * (p.def.slot === 0 ? 1 : -1) * 2.3 + bx * 0.3;
+    // A live player goes with the ball more (you're not placing yourself: the game does it for you).
+    const x = solo ? bx * (p.arm ? 0.6 : 0.45) : rightX(team) * (p.def.slot === 0 ? 1 : -1) * 2.3 + bx * (p.arm ? 0.4 : 0.3);
     p.target[0] = Math.max(-COURT.halfW + 0.6, Math.min(COURT.halfW - 0.6, x));
     p.target[1] = z;
   }

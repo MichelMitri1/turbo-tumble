@@ -128,7 +128,6 @@ export class Sim {
     if (id === B.red_mushroom || id === B.brown_mushroom) return !!OPAQUE[below];
     if (id === B.lily_pad) return below === B.water;
     if (id === B.snow) return !!OPAQUE[below] || isLeaves(below);
-    if (id === B.oak_door) return m & 8 ? w.id(x, y - 1, z) === B.oak_door : this.solidTop(x, y - 1, z) && w.id(x, y + 1, z) === B.oak_door;
     if (id === B.bed) { const f = m & 3, s = m & 4 ? -1 : 1; return w.id(x + FDX[f] * s, y, z + FDZ[f] * s) === B.bed; }
     if (isPlant(id)) return SOIL.has(below);
     return true;
@@ -146,7 +145,7 @@ export class Sim {
     if (id === B.farmland) { const up = w.id(x, y + 1, z); if (OPAQUE[up] || defs[up].gravity) w.set(x, y, z, mk(B.dirt)); return; }
     if (!this.canStay(v, x, y, z)) {
       // Doors and beds are one item across two cells; only one half drops it.
-      this.pop(x, y, z, !(id === B.oak_door && (v & 8)) );
+      this.pop(x, y, z, !(d.door && (v & 8)));
     }
   }
 
@@ -155,7 +154,7 @@ export class Sim {
     const id = v >> 4;
     if (id === 0) return true;
     const d = defs[id];
-    return !d.solid && d.shape !== 'fluid' && !d.climbable && id !== B.oak_door;
+    return !d.solid && d.shape !== 'fluid' && !d.climbable && !d.door;
   }
   private into(x: number, y: number, z: number, id: number, level: number, down: boolean): void {
     const w = this.world, cur = w.get(x, y, z), cid = cur >> 4;

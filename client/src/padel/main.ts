@@ -14,8 +14,7 @@ import { SwingInput } from './input';
 import { CameraInput, CAM_COLORS, type Accuracy } from './camera/camera';
 import type { RacketCal, Smoothing } from './camera/armtrack';
 import { LiveSwing, type Hand } from './camera/swing';
-import { ARM, armJoints, turn, type LiveArm, type V3 } from './sim/arm';
-import { solveArm } from './remote/armmodel';
+import { ARM, armJoints, type LiveArm, type V3 } from './sim/arm';
 import { PhoneLink } from './remote/host';
 import QRCode from 'qrcode';
 import { PadelNet } from './net/online';
@@ -58,12 +57,10 @@ interface Profile {
   camAssist: 'easy' | 'normal' | 'real';
   /** Motion play: through your own eyes, or over your shoulder. */
   camView: 'first' | 'third';
-  /** With a phone: the phone alone (silkiest — the webcam's off during play), or phone + webcam (6DOF). */
-  camTrack: 'phone' | '6dof';
 }
 const PROFILE_KEY = 'padel:profile';
 const profile: Profile = (() => {
-  const d: Profile = { name: 'Player', racket: 'tempest', court: 'blue', mode: 2, partner: 'intermediate', opp: 'intermediate', games: 4, sets: 1, golden: true, sens: 1, auto: true, volume: 0.8, camPlayers: 1, camHands: ['right', 'right'], camSens: 1, camAcc: 'auto', camHandTrack: true, camSmooth: 'balanced', camCal: [null, null], name2: 'Player 2', camOnline: false, camStyle: 'motion', camAssist: 'normal', camView: 'first', camTrack: 'phone' };
+  const d: Profile = { name: 'Player', racket: 'tempest', court: 'blue', mode: 2, partner: 'intermediate', opp: 'intermediate', games: 4, sets: 1, golden: true, sens: 1, auto: true, volume: 0.8, camPlayers: 1, camHands: ['right', 'right'], camSens: 1, camAcc: 'auto', camHandTrack: true, camSmooth: 'balanced', camCal: [null, null], name2: 'Player 2', camOnline: false, camStyle: 'motion', camAssist: 'normal', camView: 'first' };
   try {
     return { ...d, ...(JSON.parse(localStorage.getItem(PROFILE_KEY) ?? '{}') as Partial<Profile>) };
   } catch {
@@ -102,6 +99,8 @@ const applyCamera = () => {
 applyCamera();
 /** People swinging with the camera in the current / last local match (0 = mouse). */
 let camCount: 0 | 1 | 2 = 0;
+/** That match is phone-racket play: phones are the rackets, the webcam isn't used at all. */
+let phonePlay = false;
 
 let renderer: THREE.WebGLRenderer | null = null;
 function getRenderer(): THREE.WebGLRenderer {
@@ -152,6 +151,7 @@ function mainMenu(): void {
      <div class="pd-tag">Regulation glass court · 2 v 2 · swing with your mouse</div>
      <div class="pd-menu">
        <button class="pd-btn primary" data-go="play">▶ PLAY <small>vs bots</small></button>
+       <button class="pd-btn cam" data-go="phone">📱 PHONE RACKET <small>your phone is the racket · no camera</small></button>
        <button class="pd-btn cam" data-go="camera">📷 CAMERA PLAY <small>swing a real racket</small></button>
        <button class="pd-btn" data-go="online">🌐 ONLINE <small>with friends · LAN</small></button>
        <button class="pd-btn" data-go="how">❓ HOW TO PLAY</button>
@@ -161,6 +161,7 @@ function mainMenu(): void {
     'menu',
   );
   el.querySelector('[data-go=play]')!.addEventListener('click', setup);
+  el.querySelector('[data-go=phone]')!.addEventListener('click', phoneScreen);
   el.querySelector('[data-go=camera]')!.addEventListener('click', cameraScreen);
   el.querySelector('[data-go=online]')!.addEventListener('click', onlineMenu);
   el.querySelector('[data-go=how]')!.addEventListener('click', () => howTo(mainMenu));
@@ -258,11 +259,7 @@ function cameraScreen(): void {
        </div>
        <div>
          <label>STYLE</label>${seg('c-style', [['motion', '1:1 MOTION · YOUR ARM IS THEIR ARM'], ['gesture', 'SWING GESTURES']], profile.camStyle)}
-         <div class="pd-phone" id="c-phone">
-           <div><b>📱 PHONE AS RACKET</b> <small>the best tracking: your phone's gyro, like a Wii MotionPlus</small></div>
-           <div class="pd-phone-body"><button class="pd-btn small" data-phone>CONNECT A PHONE</button></div>
-           <label>WITH A PHONE</label>${seg('c-track', [['phone', 'PHONE ONLY · SILKIEST'], ['6dof', 'PHONE + WEBCAM · 6DOF HAND POSITION']], profile.camTrack)}
-         </div>
+         <p class="pd-note">Got a phone? <b>📱 PHONE RACKET</b> on the main menu tracks far better than any webcam — and needs no camera at all.</p>
          <label>1:1 VIEW</label>${seg('c-view', [['first', 'FIRST PERSON · YOUR EYES'], ['third', 'OVER THE SHOULDER']], profile.camView)}
          <label>HITTING</label>${seg('c-assist', [['easy', 'EASY · WII-STYLE, BIG REACH'], ['normal', 'WII-STYLE · SWING IN TIME'], ['real', 'REAL · RACKET MUST MEET IT']], profile.camAssist)}
          <label>PEOPLE IN FRONT OF THE CAMERA</label>${seg('c-n', [[1, '1 · YOU + A BOT PARTNER'], [2, '2 · TEAMMATES']], profile.camPlayers)}
@@ -318,7 +315,6 @@ function cameraScreen(): void {
   bindSeg<'motion' | 'gesture'>(el, 'c-style', (v) => (profile.camStyle = v));
   bindSeg<'easy' | 'normal' | 'real'>(el, 'c-assist', (v) => (profile.camAssist = v));
   bindSeg<'first' | 'third'>(el, 'c-view', (v) => (profile.camView = v));
-  bindSeg<'phone' | '6dof'>(el, 'c-track', (v) => (profile.camTrack = v));
   bindSeg<string>(el, 'c-ht', (v) => {
     profile.camHandTrack = v === '1';
     restart();
@@ -365,33 +361,6 @@ function cameraScreen(): void {
     save();
   });
   restart();
-  // Phone as racket: open pairing and show the QR (and each phone's link) on demand.
-  const phoneBox = el.querySelector('#c-phone .pd-phone-body') as HTMLElement;
-  const drawPhones = () => {
-    if (!phoneBox.isConnected) return;
-    if (!phones.open) return;
-    const rows = [0, ...(profile.camPlayers === 2 ? [1] : [])].map((i) => `<div class="pd-phone-row"><b style="color:${CAM_COLORS[i]}">P${i + 1}</b> ${phones.describe(i)}${phones.live(i) && profile.camTrack === '6dof' ? (sixW[i]! > 0.5 ? ' · <b>6DOF ✓</b> hand from the camera' : ' · step into the camera for 6DOF') : ''}</div>`).join('');
-    const qrId = 'c-qr';
-    if (!phoneBox.querySelector(`#${qrId}`)) {
-      phoneBox.innerHTML = phones.url
-        ? `<canvas id="${qrId}"></canvas><div class="pd-phone-info"><p>Scan with your iPhone camera — it opens in Safari, no app.${phones.url.startsWith('https://' + location.host) ? '' : ' Safari will warn about the certificate once: <b>Show Details → visit this website</b>.'}</p><p>Two players? The second phone to scan becomes <b>P2</b>.</p><div class="pd-phone-rows"></div><code>${esc(phones.url)}</code></div>`
-        : `<p>${esc(phones.why)}</p>`;
-      const cv = phoneBox.querySelector(`#${qrId}`) as HTMLCanvasElement | null;
-      if (cv && phones.url) void QRCode.toCanvas(cv, phones.url, { width: 180, margin: 1 });
-    }
-    const r = phoneBox.querySelector('.pd-phone-rows');
-    if (r) r.innerHTML = rows;
-  };
-  phones.onChange = drawPhones;
-  const connectBtn = el.querySelector('[data-phone]') as HTMLButtonElement | null;
-  connectBtn?.addEventListener('click', () => {
-    connectBtn.textContent = 'OPENING…';
-    phones
-      .start()
-      .then(drawPhones)
-      .catch((e: Error) => (phoneBox.innerHTML = `<p>Couldn't open pairing: ${esc(e.message)} (is the game server running?)</p>`));
-  });
-  if (phones.open) drawPhones();
   // Live preview + practice meters until we leave this screen.
   const shownAt = performance.now();
   const info = el.querySelector('#c-info') as HTMLElement;
@@ -431,25 +400,139 @@ function cameraScreen(): void {
   });
 }
 
-/** Phones as rackets (MotionPlus-style): paired from the camera screen, kept for the session. */
+// ------------------------------------------------------------------ phone racket
+
+/**
+ * Phone-racket play: your phone is the racket (its gyro, like a Wii MotionPlus) and that's all there
+ * is — no webcam. The game runs your player to the ball; you swing.
+ */
+function phoneScreen(): void {
+  camera.stop();
+  const el = screen(
+    `<h2>📱 PHONE RACKET</h2>
+     <p class="pd-note">Your phone is the racket — its gyro, nothing else. <b>No camera.</b> The game runs you to the ball; you play the shots.</p>
+     <div class="pd-camgrid">
+       <div>
+         <div class="pd-phone"><div><b>1 · SCAN</b> <small>with the phone's camera app — it opens in the browser, no app to install</small></div><div class="pd-phone-body" id="p-pair"><p>Opening pairing…</p></div></div>
+         <canvas class="pd-phone-dial" id="p-dial" width="520" height="240"></canvas>
+       </div>
+       <div>
+         <label>PLAYERS</label>${seg('p-n', [[1, '1 · YOU + A BOT PARTNER'], [2, '2 · TEAMMATES, A PHONE EACH']], profile.camPlayers)}
+         <div class="pd-camp" id="p-p1"><b style="color:${CAM_COLORS[1]}">P2</b> <input id="p-name2" maxlength="16" value="${esc(profile.name2)}"> — the second phone to scan</div>
+         <label>VIEW</label>${seg('p-view', [['first', 'FIRST PERSON · YOUR EYES'], ['third', 'OVER THE SHOULDER']], profile.camView)}
+         <label>HITTING</label>${seg('p-assist', [['easy', 'EASY · BIG REACH'], ['normal', 'SWING IN TIME'], ['real', 'REAL · RACKET MUST MEET IT']], profile.camAssist)}
+         <label>OPPONENTS</label>${seg('p-opp', LEVEL_ITEMS, profile.opp)}
+         <label>ONE PLAYER: YOUR PARTNER</label>${seg('p-partner', LEVEL_ITEMS, profile.partner)}
+       </div>
+     </div>
+     <ul class="pd-camtips">
+       <li><b>2 · START RACKET</b> on the phone (choose your hand there), and hold it like a <b>racket handle</b>: the top of the phone is the racket's tip, the screen is its face. Use a wrist strap or a firm grip.</li>
+       <li><b>3 · CENTRE</b>: point the top of the phone at this screen and tap CENTRE. Tap it again any time the racket looks turned.</li>
+       <li>Swing as the ball reaches you — <b>speed is power</b>, the way the racket travels is where it goes, an upward swing lobs. You're run to every ball automatically.</li>
+     </ul>
+     <div class="pd-row-end"><button class="pd-btn ghost" data-back>BACK</button><button class="pd-btn primary" data-start disabled>WAITING FOR THE PHONE…</button></div>`,
+    'camera',
+  );
+  const showP2 = () => ((el.querySelector('#p-p1') as HTMLElement).style.display = profile.camPlayers === 2 ? '' : 'none');
+  showP2();
+  bindSeg<number>(el, 'p-n', (v) => ((profile.camPlayers = v as 1 | 2), showP2(), draw()), true);
+  bindSeg<'first' | 'third'>(el, 'p-view', (v) => (profile.camView = v));
+  bindSeg<'easy' | 'normal' | 'real'>(el, 'p-assist', (v) => (profile.camAssist = v));
+  bindSeg<Level>(el, 'p-opp', (v) => (profile.opp = v));
+  bindSeg<Level>(el, 'p-partner', (v) => (profile.partner = v));
+  const name2 = el.querySelector('#p-name2') as HTMLInputElement;
+  name2.addEventListener('input', () => {
+    profile.name2 = name2.value.trim().slice(0, 16) || 'Player 2';
+    save();
+  });
+  const pair = el.querySelector('#p-pair') as HTMLElement;
+  const startBtn = el.querySelector('[data-start]') as HTMLButtonElement;
+  const slots = () => [0, ...(profile.camPlayers === 2 ? [1] : [])];
+  const draw = () => {
+    if (!pair.isConnected || !phones.open) return;
+    // (The first status arrives before the phone's address is worked out: build again once it is.)
+    const key = phones.url ?? `!${phones.why}`;
+    if (pair.dataset.for !== key) {
+      pair.dataset.for = key;
+      pair.innerHTML = phones.url
+        ? `<canvas id="p-qr"></canvas><div class="pd-phone-info"><p>${phones.url.startsWith('https://' + location.host) ? 'Phone and computer on the same Wi-Fi is best (a direct link).' : 'The phone must be on the same Wi-Fi. Its browser will warn about the certificate once: <b>Show Details → visit this website</b>.'}</p><div class="pd-phone-rows"></div><code>${esc(phones.url)}</code></div>`
+        : `<p>${esc(phones.why || 'Working out the address for your phone…')}</p><div class="pd-phone-rows"></div>`;
+      const cv = pair.querySelector('#p-qr') as HTMLCanvasElement | null;
+      if (cv && phones.url) void QRCode.toCanvas(cv, phones.url, { width: 180, margin: 1 });
+    }
+    pair.querySelector('.pd-phone-rows')!.innerHTML = slots().map((i) => `<div class="pd-phone-row"><b style="color:${CAM_COLORS[i]}">P${i + 1}</b> ${phones.describe(i)}</div>`).join('');
+  };
+  phones.onChange = draw;
+  phones
+    .start()
+    .then(draw)
+    .catch((e: Error) => pair.isConnected && (pair.innerHTML = `<p>Couldn't open pairing: ${esc(e.message)} (is the game server running?)</p>`));
+  // Live: each racket as the game sees it (from behind you), so you can check it follows before playing.
+  const dial = el.querySelector('#p-dial') as HTMLCanvasElement;
+  const g = dial.getContext('2d')!;
+  const loop = () => {
+    if (!dial.isConnected) return;
+    requestAnimationFrame(loop);
+    const ready = slots().every((i) => phones.live(i));
+    startBtn.disabled = !ready;
+    startBtn.textContent = ready ? 'START MATCH' : 'WAITING FOR THE PHONE…';
+    g.clearRect(0, 0, dial.width, dial.height);
+    const list = slots();
+    list.forEach((i, k) => {
+      const cx = (dial.width * (k + 0.5)) / list.length;
+      const cy = dial.height / 2;
+      const R = dial.height * 0.42;
+      g.lineWidth = 3;
+      g.strokeStyle = 'rgba(255,255,255,0.15)';
+      g.beginPath();
+      g.arc(cx, cy, R, 0, Math.PI * 2);
+      g.stroke();
+      const r = phones.racket(i);
+      if (!r) return;
+      const x = cx + r.dir[0] * R * 0.8;
+      const y = cy - r.dir[1] * R * 0.8;
+      g.strokeStyle = CAM_COLORS[i]!;
+      g.lineWidth = 9;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(x, y);
+      g.stroke();
+      // The head: wide when its face is to the screen, a sliver edge-on; hollow when it points back at you.
+      g.fillStyle = CAM_COLORS[i]!;
+      g.beginPath();
+      g.ellipse(x, y, R * (0.06 + 0.16 * Math.abs(r.normal[2])), R * 0.24, Math.atan2(x - cx, -(y - cy)), 0, Math.PI * 2);
+      if (r.dir[2] >= 0) g.fill();
+      else g.stroke();
+    });
+  };
+  loop();
+  el.querySelector('[data-back]')!.addEventListener('click', mainMenu);
+  startBtn.addEventListener('click', () => {
+    save();
+    void startLocal(profile.camPlayers, true);
+  });
+}
+
+/** Phones as rackets (MotionPlus-style): paired from the phone-racket screen, kept for the session. */
 const phones = new PhoneLink();
-if (import.meta.env.DEV) Object.assign(window as object, { __padelPhones: phones, __padelLive: (i: number, fp: boolean) => liveArm(i, fp), __padelSix: () => sixW });
+if (import.meta.env.DEV) Object.assign(window as object, { __padelPhones: phones, __padelLive: (i: number, fp: boolean) => liveArm(i, fp) });
 
 /** Racket-head velocity per player, measured on the arm we actually show (and hit with). */
 const headTrack: Array<{ head: V3; t: number; vel: V3 } | null> = [null, null];
 
 /**
- * Player `i`'s live arm, once per frame. A phone wins: the whole arm comes from its gyro (an arm
- * model — nothing camera-made to jitter). Else the webcam's arm, its racket-head speed measured on the
- * arm we show. With the hit assist, and a real arm's proportions in first person.
+ * Player `i`'s live arm, once per frame. Phone-racket play: the whole arm comes from the phone's gyro
+ * (an arm model — no camera anywhere, nothing to jitter). Camera play: the webcam's arm, its
+ * racket-head speed measured on the arm we show. With the hit assist, and a real arm's proportions in
+ * first person.
  */
 function liveArm(i: number, firstPerson = false): LiveArm | null {
   const len = firstPerson ? ARM.fpLen : undefined;
   const reach = { easy: 1.5, normal: 1.15, real: 0.9 }[profile.camAssist];
-  const ph = phones.arm(i, len);
-  if (ph) {
-    headTrack[i] = null;
-    return sixDof(i, { ...ph, reach }, len);
+  if (phonePlay) {
+    const ph = phones.arm(i, len);
+    return ph ? { ...ph, reach } : null;
   }
   const cam = camera.running ? camera.arm(i) : null;
   if (!cam) {
@@ -467,59 +550,6 @@ function liveArm(i: number, firstPerson = false): LiveArm | null {
     h.t = now;
   } else if (!h || now - h.t >= 0.2) headTrack[i] = { head, t: now, vel: [0, 0, 0] };
   return arm;
-}
-
-/** Per player: how much of the arm is the 6DOF one (camera + phone) vs the phone's arm model (0 … 1). */
-const sixW = [0, 0];
-const sixAt = [0, 0];
-const camSeq = [-1, -1];
-const camPose: Array<{ yaw: number; upper: V3 } | null> = [null, null];
-
-/**
- * 6DOF: with a phone in your hand and the webcam on you, your hand is where it really is — the camera's
- * position fused with the phone's accelerometer (VR-style: the camera for where, the phone for the
- * instant movement), your elbow and shoulders as the camera sees them, the racket's angle from the
- * phone's gyro. Out of the camera's view, the phone's arm model takes over (blended, never a pop).
- */
-function sixDof(i: number, model: LiveArm, len?: [number, number]): LiveArm {
-  if (profile.camTrack !== '6dof') return model;
-  const nowMs = performance.now();
-  const dt = sixAt[i] ? Math.min(0.1, (nowMs - sixAt[i]!) / 1000) : 0;
-  sixAt[i] = nowMs;
-  const l1 = len?.[0] ?? ARM.upper;
-  const l2 = len?.[1] ?? ARM.fore;
-  const fu = phones.fusion[i]!;
-  const cs = camera.running && camera.sees(i) ? camera.arms[i]!.cameraSample(l1, l2) : null;
-  if (cs && cs.seq !== camSeq[i]) {
-    camSeq[i] = cs.seq;
-    fu.camera(cs.wrist, cs.t);
-    camPose[i] = { yaw: cs.yaw, upper: cs.upper };
-  }
-  fu.tick(nowMs);
-  const live = !!cs && fu.live && nowMs - fu.lastFix < 350;
-  sixW[i]! += ((live ? 1 : 0) - sixW[i]!) * Math.min(1, dt * 5);
-  const w = sixW[i]!;
-  if (w < 0.01 || !camPose[i]) return model;
-  const side = model.side === 2 ? -1 : 1;
-  const mix = (a: V3, b: V3): V3 => [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w];
-  const jm = armJoints(model);
-  const wristModel: V3 = [jm.wrist[0] - jm.shoulder[0], jm.wrist[1] - jm.shoulder[1], jm.wrist[2] - jm.shoulder[2]];
-  const wrist = mix(wristModel, fu.at(nowMs));
-  const yaw = model.yaw + (camPose[i]!.yaw - model.yaw) * w;
-  const [sr, sf] = turn(ARM.shoulder.r * side, ARM.shoulder.f, yaw);
-  const S: V3 = [sr, ARM.shoulder.u, sf];
-  // The elbow where yours is: the camera's upper arm as the IK's pole.
-  const pole = mix(model.upper, camPose[i]!.upper);
-  const { upper, fore } = solveArm(S, [S[0] + wrist[0], S[1] + wrist[1], S[2] + wrist[2]], l1, l2, pole);
-  // Racket-head speed: the hand's own (fused) plus the racket turning about it (the gyro).
-  const om = phones.spin(i) ?? [0, 0, 0];
-  const d = model.dir;
-  // Cross product in the right-handed world (body order is right, up, forward = world x, z, y).
-  const ow: V3 = [om[0], om[2], om[1]];
-  const dw: V3 = [d[0] * ARM.head, d[2] * ARM.head, d[1] * ARM.head];
-  const cw: V3 = [ow[1] * dw[2] - ow[2] * dw[1], ow[2] * dw[0] - ow[0] * dw[2], ow[0] * dw[1] - ow[1] * dw[0]];
-  const vel6: V3 = [fu.v[0] + cw[0], fu.v[1] + cw[2], fu.v[2] + cw[1]];
-  return { ...model, yaw, upper, fore, vel: mix(model.vel, vel6) };
 }
 
 /**
@@ -622,6 +652,8 @@ interface GameOpts {
   me2?: string;
   /** Swing with the camera. */
   cam: boolean;
+  /** Phone-racket play: the phones are the rackets (no camera). */
+  phone?: boolean;
   court: string;
   names: [string, string];
   online: PadelNet | null;
@@ -658,7 +690,7 @@ class Game {
     const players: ViewPlayer[] = o.defs.map((d, i) => ({ look: lookFor(d.team, d.slot, i), racket: RACKET[d.racket] ?? RACKETS[0]!, human: d.id === o.me || d.id === o.me2, team: d.team }));
     this.view = new MatchView(COURT_BY_ID[o.court] ?? COURTS[0]!, players);
     this.view.side = this.myTeam;
-    this.motion = o.cam && profile.camStyle === 'motion';
+    this.motion = !!o.phone || (o.cam && profile.camStyle === 'motion');
     // First person needs one screen per person: with two of you at the camera, over the shoulder.
     this.fp = this.motion && profile.camView === 'first' && !o.me2;
     this.view.close = this.motion && !this.fp;
@@ -780,7 +812,7 @@ class Game {
       const stroke = swing.take() ?? (this.motion ? liveSwing(0, arm0) : gest0);
       const stroke2 = this.o.me2 ? (this.motion ? liveSwing(1, arm1) : gest1) : null;
       for (const st of [stroke, stroke2]) if (st) this.lastStroke = { s: st, at: performance.now() };
-      const auto = cam || swing.settings.auto;
+      const auto = cam || !!this.o.phone || swing.settings.auto;
       if (sim) {
         this.acc += dt;
         let first = true;
@@ -822,9 +854,9 @@ class Game {
     const server = this.o.defs[this.frame.server]?.id;
     const myServe = this.frame.phase === 'serve' && (server === this.o.me || server === this.o.me2);
     let hint = '';
-    if (this.o.cam) {
-      const lost = [0, ...(this.o.me2 ? [1] : [])].filter((i) => !camera.sees(i) && !phones.live(i));
-      hint = lost.length ? `Can't see ${lost.map((i) => `P${i + 1}`).join(' & ')} — step back into the camera` : myServe ? `${this.o.me2 && server === this.o.me2 ? 'P2' : this.o.me2 ? 'P1' : 'Your'} serve — ${this.motion ? 'swing through the ball' : 'swing your racket'}!` : '';
+    if (this.o.cam || this.o.phone) {
+      const lost = [0, ...(this.o.me2 ? [1] : [])].filter((i) => (this.o.phone ? !phones.live(i) : !camera.sees(i)));
+      hint = lost.length ? (this.o.phone ? `${lost.map((i) => `P${i + 1}`).join(' & ')}: no signal from the phone — wake it and keep the racket page open` : `Can't see ${lost.map((i) => `P${i + 1}`).join(' & ')} — step back into the camera`) : myServe ? `${this.o.me2 && server === this.o.me2 ? 'P2' : this.o.me2 ? 'P1' : 'Your'} serve — ${this.motion ? 'swing through the ball' : 'swing your racket'}!` : '';
     } else hint = !swing.locked ? 'Click the court to grab the mouse · move the mouse to swing' : myServe ? 'Your serve — swing the mouse!' : '';
     this.hud.setHint(this.paused ? '' : hint);
     if (this.view.cut) {
@@ -942,7 +974,7 @@ class Game {
       if (this.o.online) {
         this.stop();
         lobbyScreen(this.o.online);
-      } else void startLocal(camCount);
+      } else void startLocal(camCount, phonePlay);
     });
     el.querySelector('[data-m]')!.addEventListener('click', () => {
       void this.o.online?.leave();
@@ -968,16 +1000,15 @@ async function loading(text: string): Promise<void> {
   await loadPlayerModel();
 }
 
-async function startLocal(cam: 0 | 1 | 2): Promise<void> {
+async function startLocal(cam: 0 | 1 | 2, phone = false): Promise<void> {
   game?.stop();
   game = null;
   camCount = cam;
+  phonePlay = phone && cam > 0;
   void audio.init();
   await loading('Warming up…');
-  // Phone-only tracking with every camera player holding a phone: the webcam stays off (nothing to
-  // track, and the game gets the whole graphics chip).
-  const phoneOnly = cam > 0 && profile.camStyle === 'motion' && profile.camTrack === 'phone' && phones.live(0) && (cam < 2 || phones.live(1));
-  if (phoneOnly) camera.stop();
+  // Phone-racket play never touches the webcam.
+  if (phonePlay) camera.stop();
   else if (cam) await camera.start(cam, profile.camAcc, profile.camHandTrack).catch(() => undefined);
   // Two at the camera: you're teammates in a doubles match.
   const mode = cam === 2 ? 2 : profile.mode;
@@ -991,7 +1022,7 @@ async function startLocal(cam: 0 | 1 | 2): Promise<void> {
   const sim = new MatchSim({ players: defs, format: { games: profile.games, sets: profile.sets, golden: profile.golden }, seed: (Math.random() * 1e9) | 0 });
   const t0 = defs.filter((d) => d.team === 0).map((d) => d.name);
   const t1 = defs.filter((d) => d.team === 1).map((d) => d.name);
-  game = new Game({ defs, me: 'me', me2: cam === 2 ? 'me2' : undefined, cam: cam > 0, court: profile.court, names: [t0.join(' / '), t1.join(' / ')], online: null, sim });
+  game = new Game({ defs, me: 'me', me2: cam === 2 ? 'me2' : undefined, cam: cam > 0 && !phonePlay, phone: phonePlay, court: profile.court, names: [t0.join(' / '), t1.join(' / ')], online: null, sim });
 }
 
 // ------------------------------------------------------------------ online
@@ -1105,6 +1136,7 @@ async function beginOnline(n: PadelNet, b: PdBegin): Promise<void> {
   await loading('Walking on court…');
   const t0 = b.defs.filter((d) => d.team === 0).map((d) => d.name);
   const t1 = b.defs.filter((d) => d.team === 1).map((d) => d.name);
+  phonePlay = false;
   if (profile.camOnline) await camera.start(1, profile.camAcc, profile.camHandTrack).catch(() => undefined);
   game = new Game({ defs: b.defs, me: n.sessionId, cam: profile.camOnline && camera.running, court: b.config.court, names: [t0.join(' / '), t1.join(' / ')], online: n, sim: null });
 }

@@ -876,6 +876,16 @@ body {
   word-break: break-all;
   user-select: text;
 }
+.pd-phone-dial {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  margin-top: 10px;
+}
+.pd-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .pd-phone-row {
   font-size: 16px;
   margin: 2px 0;

@@ -12,8 +12,15 @@ import { H, ckey, type World, type Chunk } from '../world';
 import type { Box } from '../blocks';
 import { hashI } from '../noise';
 
-export type Settings = { radius: number; fov: number; shaders: boolean; shadows: number; clouds: boolean; bobbing: boolean; sensitivity: number; volume: number; music: number; gamma: number };
-export const DEFAULTS: Settings = { radius: 8, fov: 70, shaders: true, shadows: 2048, clouds: true, bobbing: true, sensitivity: 1, volume: 0.8, music: 0.5, gamma: 1 };
+export type Settings = { radius: number; fov: number; shaders: boolean; shadows: number; clouds: boolean; bobbing: boolean; sensitivity: number; volume: number; music: number; gamma: number;
+  /** Scroll wheel picks the hotbar slot (off for touch mice that scroll by accident). */
+  wheel: boolean;
+  /** Keep your items and experience when you die. */
+  keepInventory: boolean;
+  /** Weather, each on its own switch. */
+  wxRain: boolean; wxThunder: boolean; wxSandstorm: boolean; wxHurricane: boolean; wxHail: boolean; wxBlizzard: boolean; wxFog: boolean; wxQuake: boolean; wxMeteors: boolean;
+};
+export const DEFAULTS: Settings = { radius: 8, fov: 70, shaders: true, shadows: 2048, clouds: true, bobbing: true, sensitivity: 1, volume: 0.8, music: 0.5, gamma: 1, wheel: true, keepInventory: false, wxRain: true, wxThunder: true, wxSandstorm: true, wxHurricane: true, wxHail: true, wxBlizzard: true, wxFog: true, wxQuake: true, wxMeteors: true };
 
 const tmp = new T.Vector3(), tmp2 = new T.Vector3(), col = new T.Color();
 const hex = (c: number): T.Color => new T.Color(c);

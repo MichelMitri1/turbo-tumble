@@ -14,7 +14,8 @@ export interface MenuHost {
   remove(id: string): Promise<void>;
   resume(): void;
   quit(): void;
-  respawn(): void;
+  /** Respawn; `atDeath`: straight back to where you died. */
+  respawn(atDeath?: boolean): void;
   readonly hasLastDeath: boolean;
   teleportToLastDeath(): void;
   teleportToSpawn(): void;
@@ -145,13 +146,26 @@ export class Menus {
     this.on('resume', () => this.host.resume()); this.on('opts', () => this.options('pause')); this.on('quit', () => this.host.quit());
   }
   death(message: string): void {
-    this.set('death', 'bh-menu dead', `<h1 class="dead">You Died!</h1><p style="color:#fff">${esc(message)}</p><button class="btn" id="respawn">Respawn</button><button class="btn" id="quit">Title Screen</button>`);
-    this.on('respawn', () => this.host.respawn()); this.on('quit', () => this.host.quit());
+    this.set('death', 'bh-menu dead', `<h1 class="dead">You Died!</h1><p style="color:#fff">${esc(message)}</p><button class="btn" id="respawn">Respawn</button><button class="btn" id="back-death">Return to Death Point</button><button class="btn" id="quit">${this.host.online ? 'Disconnect' : 'Save and Quit to Title'}</button>`);
+    this.on('respawn', () => this.host.respawn()); this.on('back-death', () => this.host.respawn(true)); this.on('quit', () => this.host.quit());
   }
-  options(from: 'title' | 'pause'): void {
+  options(from: 'title' | 'pause', page: 'video' | 'game' = 'video'): void {
     const s = this.host.settings;
+    const onOff = (name: string) => (v: number | boolean): string => `${name}: ${v ? 'ON' : 'OFF'}`, sw = [true, false];
     type Opt = { key: keyof Settings; label: (v: number | boolean) => string; min?: number; max?: number; step?: number; cycle?: (number | boolean)[] };
-    const opts: Opt[] = [
+    const opts: Opt[] = page === 'game' ? [
+      { key: 'wheel', label: onOff('Scroll Wheel Picks Item'), cycle: sw },
+      { key: 'keepInventory', label: onOff('Keep Inventory on Death'), cycle: sw },
+      { key: 'wxRain', label: onOff('Rain & Snow'), cycle: sw },
+      { key: 'wxThunder', label: onOff('Thunderstorms'), cycle: sw },
+      { key: 'wxSandstorm', label: onOff('Sandstorms'), cycle: sw },
+      { key: 'wxHurricane', label: onOff('Hurricanes'), cycle: sw },
+      { key: 'wxHail', label: onOff('Hailstorms'), cycle: sw },
+      { key: 'wxBlizzard', label: onOff('Blizzards'), cycle: sw },
+      { key: 'wxFog', label: onOff('Fog Banks'), cycle: sw },
+      { key: 'wxQuake', label: onOff('Earthquakes'), cycle: sw },
+      { key: 'wxMeteors', label: onOff('Meteor Showers'), cycle: sw },
+    ] : [
       { key: 'fov', label: (v) => `FOV: ${v === 70 ? 'Normal' : v === 110 ? 'Quake Pro' : v}`, min: 30, max: 110, step: 1 },
       { key: 'radius', label: (v) => `Render Distance: ${v} chunks`, min: 2, max: 16, step: 1 },
       { key: 'shaders', label: (v) => `Shaders: ${v ? 'ON' : 'OFF'}`, cycle: [true, false] },
@@ -163,7 +177,7 @@ export class Menus {
       { key: 'volume', label: (v) => `Sound: ${v === 0 ? 'OFF' : `${Math.round((v as number) * 100)}%`}`, min: 0, max: 1, step: 0.05 },
       { key: 'music', label: (v) => `Music: ${v === 0 ? 'OFF' : `${Math.round((v as number) * 100)}%`}`, min: 0, max: 1, step: 0.05 },
     ];
-    this.set('options', from === 'title' ? 'bh-menu dirt' : 'bh-menu dim', `<h2>Options</h2><div class="grid2">${opts.map((o, i) => (o.cycle ? `<button class="btn wide" data-o="${i}"></button>` : `<div class="btn wide slider" data-o="${i}"><i></i><span></span></div>`)).join('')}</div><span></span><button class="btn" id="done">Done</button>`);
+    this.set('options', from === 'title' ? 'bh-menu dirt' : 'bh-menu dim', `<h2>${page === 'game' ? 'Weather & Gameplay' : 'Options'}</h2><div class="grid2">${opts.map((o, i) => (o.cycle ? `<button class="btn wide" data-o="${i}"></button>` : `<div class="btn wide slider" data-o="${i}"><i></i><span></span></div>`)).join('')}</div><span></span>${page === 'video' ? '<button class="btn" id="more">Weather & Gameplay...</button>' : ''}<button class="btn" id="done">Done</button>`);
     this.el.querySelectorAll<HTMLElement>('[data-o]').forEach((el) => {
       const o = opts[Number(el.dataset.o)], rec = s as unknown as Record<string, number | boolean>;
       const draw = (): void => { const v = rec[o.key]; if (o.cycle) el.textContent = o.label(v); else { el.querySelector('span')!.textContent = o.label(v); el.style.setProperty('--p', String(((v as number) - o.min!) / (o.max! - o.min!))); } };
@@ -174,6 +188,7 @@ export class Menus {
         el.onmousedown = (e): void => { drag(e); const up = (): void => { removeEventListener('mousemove', drag); removeEventListener('mouseup', up); this.host.click(); }; addEventListener('mousemove', drag); addEventListener('mouseup', up); };
       }
     });
-    this.on('done', () => (from === 'title' ? this.title() : this.pause()));
+    if (page === 'video') this.on('more', () => this.options(from, 'game'));
+    this.on('done', () => (page === 'game' ? this.options(from) : from === 'title' ? this.title() : this.pause()));
   }
 }

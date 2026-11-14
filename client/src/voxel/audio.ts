@@ -92,6 +92,11 @@ const SFX: Record<string, Voice> = {
   thorns: (e) => { noise(e, 'bandpass', 3200, 2, 0.08, 0.4); tone(e, 'triangle', 700, 300, 0.08, 0.15); },
   throw: (e) => noise(e, 'bandpass', 1100, 0.8, 0.18, 0.25, 0, 0.04, 2400),
   page: (e) => { noise(e, 'bandpass', 3400, 0.9, 0.12, 0.25, 0, 0.02, 1800); noise(e, 'bandpass', 2200, 0.9, 0.08, 0.2, 0.06, 0.01); },
+  // Severe weather: a gust, a deep quake rumble, a hailstone on the ground.
+  wind_gust: (e) => { noise(e, 'bandpass', 420, 0.5, 2.6, 0.55, 0, 0.9, 240); noise(e, 'bandpass', 900, 0.6, 1.8, 0.22, 0.3, 0.6, 600); },
+  wind_howl: (e) => { noise(e, 'bandpass', 620, 3.5, 3.2, 0.5, 0, 1.1, 480); noise(e, 'lowpass', 260, 0.5, 3, 0.5, 0, 1); },
+  quake: (e) => { noise(e, 'lowpass', 90, 0.5, 2.4, 1.8, 0, 0.3, 40); tone(e, 'sine', 46, 30, 2.2, 0.9); noise(e, 'bandpass', 380, 0.8, 0.5, 0.3, 0.2 + Math.random() * 0.8); },
+  hail: (e) => { for (let i = 0; i < 3; i++) noise(e, 'highpass', 3200 + Math.random() * 2500, 1.2, 0.03, 0.22, i * 0.05 + Math.random() * 0.04); },
   thunder: (e) => { noise(e, 'lowpass', 220, 0.5, 3.2, 1.6, 0, 0.05, 40); noise(e, 'lowpass', 700, 0.5, 0.5, 0.9, 0.02); },
   // Lightning impact: a sharp crack before the rolling thunder.
   lightning_impact: (e) => { noise(e, 'highpass', 2400, 0.5, 0.18, 1.2); noise(e, 'lowpass', 600, 0.6, 1.4, 1.1, 0.02, 0.01, 60); },

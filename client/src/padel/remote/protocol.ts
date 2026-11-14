@@ -21,8 +21,7 @@ export interface PrJoin {
 }
 
 /**
- * Motion packet (phone → game, ~60 per second): [seq, t (ms, phone clock), qx, qy, qz, qw, wx, wy, wz, hand,
- * ax, ay, az] — a: the hand's linear acceleration (m/s², gravity removed) in the centred world frame
+ * Motion packet (phone → game, ~60 per second): [seq, t (ms, phone clock), qx, qy, qz, qw, wx, wy, wz, hand] —
  * q: the phone's orientation (device → a level frame whose "north" is the screen you pointed at when
  * centring), w: angular velocity (rad/s, device axes), hand: 1 right / 2 left.
  */

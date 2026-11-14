@@ -28,7 +28,10 @@ export interface Ctx {
   world: World; sim: Sim; ents: Entities; particles: Particles; sound: Sound; hud: Hud; screens: Screens;
   blockEntities: Map<string, BlockEntity>;
   isNight(): boolean;
-  sleep(): void;
+  /** Lie down in the bed at this block. */
+  sleep(x: number, y: number, z: number): void;
+  /** The Keep Inventory option. */
+  keepInventory?(): boolean;
   died(cause: string): void;
   /** Rain falling at a position (Riptide works in rain under open sky). */
   rainAt?(x: number, y: number, z: number): boolean;
@@ -160,9 +163,11 @@ export class Player {
     if (this.fishing) { this.fishing.dead = true; this.fishing.obj.visible = false; this.fishing = null; }
     this.alive = false; this.sprinting = false;this.blocking=false;this.blockTicks=0;this.bowCharge=0; this.eat = 0;
     const b = this.body;
-    const pts = Math.min(this.xpLevel * 7, 100); if (pts) this.c.ents.xp(b.x, b.y + 0.5, b.z, pts);
-    this.xpLevel = 0; this.xpProgress = 0; this.xpTotal = 0;
-    for (let i = 0; i < INVENTORY_SIZE; i++) { const s = this.inv[i]; if (s && levelOf(s, 'vanishing_curse')) { this.inv[i] = null; continue; } if (s) this.c.ents.drop(s, b.x, b.y + 1, b.z, (Math.random() - 0.5) * 0.3, 0.25 + Math.random() * 0.2, (Math.random() - 0.5) * 0.3, 40); this.inv[i] = null; }
+    // Keep Inventory (Options → Weather & Gameplay): nothing is dropped, experience stays.
+    const keep = !!this.c.keepInventory?.();
+    const pts = keep ? 0 : Math.min(this.xpLevel * 7, 100); if (pts) this.c.ents.xp(b.x, b.y + 0.5, b.z, pts);
+    if (!keep) { this.xpLevel = 0; this.xpProgress = 0; this.xpTotal = 0; }
+    for (let i = 0; i < INVENTORY_SIZE && !keep; i++) { const s = this.inv[i]; if (s && levelOf(s, 'vanishing_curse')) { this.inv[i] = null; continue; } if (s) this.c.ents.drop(s, b.x, b.y + 1, b.z, (Math.random() - 0.5) * 0.3, 0.25 + Math.random() * 0.2, (Math.random() - 0.5) * 0.3, 40); this.inv[i] = null; }
     this.c.hud.hotbar(this.inv, this.selected);
     this.c.died(cause);
   }
@@ -785,20 +790,31 @@ export class Player {
       if (c.netOpen) c.netOpen(halves.map((p) => chestKey(p)), open); else open();
     }
     else if (defs[id].key.endsWith('_trapdoor')||defs[id].key.endsWith('_fence_gate')){w.set(x,y,z,v^4);c.sound.play('door',x,y,z);}
-    else if (defs[id].key.endsWith('_door')) {
-      const m = v & 15, oy = m & 8 ? y - 1 : y + 1, o = w.get(x, oy, z);
-      w.set(x, y, z, mk(id, m ^ 4)); if (o >> 4 === id) w.set(x, oy, z, mk(id, (o & 15) ^ 4));
+    else if (defs[id].door) {
+      // Both halves swing together — and so does the other leaf of a double door.
+      const m = v & 15, swing = (dx: number, dz: number): void => {
+        for (const yy of [y, m & 8 ? y - 1 : y + 1]) { const o = w.get(dx, yy, dz); if (defs[o >> 4].door && ((o ^ v) & 4) === 0) w.set(dx, yy, dz, o ^ 4); }
+      };
+      const pair = w.doorPartner(x, y, z);
+      swing(x, z); if (pair) swing(pair[0], pair[1]);
       c.sound.play('door', x, y, z, 1, m & 4 ? 0.9 : 1.1);
+      this.unstick();
     } else if (id === B.tnt) { w.set(x, y, z, 0); c.sim.hooks.primeTnt(x, y, z, 80); c.sound.play('ignite', x, y, z); this.damageTool(1); }
     else if (id === B.bed) {
       if(w.dim!=='overworld'){w.set(x,y,z,0);c.sim.explode(x+.5,y+.5,z+.5,5);return;}
       this.spawn = [x + 0.5, y + 0.6, z + 0.5]; this.lastSpawn = [...this.spawn];
       if (!c.isNight()) { c.hud.actionbar('You can sleep only at night. Respawn point set'); return; }
       if (c.ents.mobs.some((m) => m.stats.hostile && Math.hypot(m.body.x - x, m.body.z - z) < 8 && Math.abs(m.body.y - y) < 5)) { c.hud.actionbar('You may not rest now; there are monsters nearby'); return; }
-      c.sleep();
+      c.sleep(x, y, z);
     }
   }
 
+  /** A door just swung into where we stand: step out of it rather than be stuck inside it. */
+  private unstick(): void {
+    const b = this.body, w = this.c.world;
+    if (free(w, b, 0, 0, 0)) return;
+    for (let d = 0.0625; d <= 0.75; d += 0.0625) for (const [ox, oz] of [[d, 0], [-d, 0], [0, d], [0, -d]]) if (free(w, b, ox, 0, oz)) { b.set(b.x + ox, b.y, b.z + oz); return; }
+  }
   private place(hit: Hit, blockId: number, s: Stack): boolean {
     const c = this.c, w = c.world, d = defs[blockId], n = DIRS[hit.face], td = defs[hit.v >> 4];
     const fy = hit.py - hit.y, facing = ((Math.round((-this.yaw / (Math.PI / 2)) % 4) + 4 + 2) % 4), facePlayer = (facing + 2) & 3;

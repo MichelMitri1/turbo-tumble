@@ -1,6 +1,6 @@
 import type { Plugin } from 'vite';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
@@ -56,6 +56,22 @@ export function httpsLan(certDir: string): Plugin {
       server.middlewares.use('/__lan', (_req, res) => {
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ ips: lanAddresses(), httpsPort: started ? LAN_HTTPS_PORT : 0 }));
+      });
+      // Padel's phone racket: a phone's raw sensor capture, kept for looking at (client/.cert/padel-diag.json).
+      server.middlewares.use('/__padel-diag', (req, res) => {
+        const parts: Buffer[] = [];
+        let size = 0;
+        req.on('data', (c: Buffer) => (size += c.length) < 8e6 && parts.push(c));
+        req.on('end', () => {
+          try {
+            mkdirSync(certDir, { recursive: true });
+            writeFileSync(join(certDir, 'padel-diag.json'), Buffer.concat(parts));
+            res.end('ok');
+          } catch {
+            res.statusCode = 500;
+            res.end('failed');
+          }
+        });
       });
       const tls = certificate(certDir);
       if (!tls) {

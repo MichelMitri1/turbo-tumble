@@ -1,9 +1,7 @@
 import { Client, type Room } from '@colyseus/sdk';
 import { defaultServerUrl } from '../../net/serverUrl';
-import { ARM, armJoints, type LiveArm, type V3 } from '../sim/arm';
-import { armModel, solveArm, Wrist } from './armmodel';
-import { HandMotion } from './motion';
-import { HandFusion } from './fusion';
+import { armJoints, type LiveArm, type V3 } from '../sim/arm';
+import { armModel, Wrist } from './armmodel';
 import { PR_ROOM, PR_VERSION, PrMsg, type MotionPacket, type PrStatus } from './protocol';
 
 /**
@@ -34,6 +32,9 @@ interface Phone {
   /** What we last showed (smoothed), and when. */
   shown: Q | null;
   shownAt: number;
+  /** Signalling: the phone's candidates that arrived before its answer was applied. */
+  ice: RTCIceCandidateInit[];
+  remote: boolean;
 }
 
 export interface PhoneRacket {
@@ -87,10 +88,6 @@ export class PhoneLink {
   url: string | null = null;
   why = '';
   readonly phones: Array<Phone | null> = [null, null];
-  /** Per player: the hand's position, fused from the camera and this phone's accelerometer (6DOF). */
-  readonly fusion = [new HandFusion(), new HandFusion()];
-  /** Per player: the hand's own movement from the accelerometer, on top of the arm model (phone only). */
-  readonly motion = [new HandMotion(), new HandMotion()];
   /** Per player: the wrist (takes up small racket turns without moving the arm). */
   private readonly wrists = [new Wrist(), new Wrist()];
   private readonly wristAt = [0, 0];
@@ -172,7 +169,7 @@ export class PhoneLink {
         this.phones[slot] = null;
       }
       if (want && !this.phones[slot]) {
-        const p: Phone = { id: want.id, slot, pc: null, dc: null, q: null, w: [0, 0, 0], hand: 1, seq: 0, at: 0, direct: false, rate: 0, n: 0, rateT: performance.now(), pt: 0, off: null, shown: null, shownAt: 0 };
+        const p: Phone = { id: want.id, slot, pc: null, dc: null, q: null, w: [0, 0, 0], hand: 1, seq: 0, at: 0, direct: false, rate: 0, n: 0, rateT: performance.now(), pt: 0, off: null, shown: null, shownAt: 0, ice: [], remote: false };
         this.phones[slot] = p;
         void this.offer(p);
       }
@@ -210,8 +207,17 @@ export class PhoneLink {
   private async signal(from: string, data: RTCSessionDescriptionInit & RTCIceCandidateInit): Promise<void> {
     const p = this.phones.find((x) => x?.id === from);
     if (!p?.pc) return;
-    if (data.type === 'answer') await p.pc.setRemoteDescription(data).catch(() => undefined);
-    else if (data.candidate !== undefined) await p.pc.addIceCandidate(data).catch(() => undefined);
+    const pc = p.pc;
+    if (data.type === 'answer') {
+      await pc.setRemoteDescription(data).catch(() => undefined);
+      p.remote = true;
+      for (const c of p.ice.splice(0)) await pc.addIceCandidate(c).catch(() => undefined);
+    } else if (data.candidate !== undefined) {
+      // Candidates race the answer: hold them until it's in, or they'd be thrown away (and the link
+      // would fall back to going through the server).
+      if (p.remote) await pc.addIceCandidate(data).catch(() => undefined);
+      else p.ice.push(data);
+    }
   }
 
   private packet(p: Phone, m: MotionPacket): void {
@@ -230,20 +236,6 @@ export class PhoneLink {
       const off = p.at - pt;
       p.off = p.off === null || pt < p.pt ? off : Math.min(p.off + (pt - p.pt) * 0.0005, off);
       p.pt = pt;
-    }
-    // The hand's acceleration → the position filter (at the moment it was measured, on our clock).
-    if (m.length >= 13 && p.off !== null) {
-      const a: V3 = [Number(m[10]), Number(m[11]), Number(m[12])];
-      if (a.every((x) => Number.isFinite(x) && Math.abs(x) < 120)) {
-        const ab = body(a);
-        this.fusion[p.slot]!.accel(ab, pt + p.off);
-        // The motion layer compares it with the arm model's own movement at this very sample.
-        const mo = this.motion[p.slot]!;
-        mo.spin = Math.hypot(...p.w);
-        const dirS = body(rot(p.q, [0, 1, 0]));
-        const model = armModel(dirS, body(rot(p.q, [0, 0, 1])), p.hand, this.lens[p.slot], this.wrists[p.slot]!.peek(dirS, 0));
-        mo.sample(ab, armJoints(model).wrist, pt / 1000);
-      }
     }
     p.n++;
     if (p.at - p.rateT > 1000) {
@@ -300,7 +292,8 @@ export class PhoneLink {
   }
 
   /**
-   * The whole live arm from the phone (no camera needed, nothing to jitter): a VR-controller arm
+   * The whole live arm from the phone's gyro alone (no camera, no accelerometer — nothing that can
+   * jitter or float): a VR-controller arm
    * model — the forearm follows the racket's swing (not its roll) 60 %, the upper arm 30 %, the
    * shoulders turn with it — and the racket head's velocity straight from the gyro.
    */
@@ -310,33 +303,22 @@ export class PhoneLink {
     const q = this.orientation(p, now);
     if (!q) return null;
     this.lens[slot] = len;
-    const mo = this.motion[slot]!;
-    const ahead = p.off !== null ? (now - p.off - p.pt) / 1000 : 0;
-    const off = mo.at(ahead);
-    // The arm model from the racket's angle, plus the hand's own movement (accelerometer), the elbow
-    // re-solved so the arm stays natural.
     // The wrist: moves on with the racket once per frame (the look-ahead below only peeks).
     const wr = this.wrists[slot]!;
     const dtW = this.wristAt[slot] ? Math.min(0.1, (now - this.wristAt[slot]!) / 1000) : 0;
     this.wristAt[slot] = now;
     const dirNow = body(rot(q, [0, 1, 0]));
-    const armNow = wr.follow(dirNow, dtW);
-    const make = (qq: Q, r: V3, armDir?: V3): LiveArm => {
-      const d = body(rot(qq, [0, 1, 0]));
-      const m = armModel(d, body(rot(qq, [0, 0, 1])), p.hand, len, armDir ?? wr.peek(d, 0));
-      if (Math.hypot(...r) < 1e-4) return m;
-      const j = armJoints(m);
-      const l1 = len?.[0] ?? ARM.upper;
-      const l2 = len?.[1] ?? ARM.fore;
-      const { upper, fore } = solveArm(j.shoulder, [j.wrist[0] + r[0], j.wrist[1] + r[1], j.wrist[2] + r[2]], l1, l2, m.upper);
-      return { ...m, upper, fore };
-    };
-    const a = make(q, off, armNow);
-    // Velocity: the arm a few ms on (along the gyro, and the hand's own motion), minus now.
+    // (The look-ahead for the velocity starts from the same wrist state as this frame: taking it from
+    // the already-moved wrist would add a speed that isn't there.)
     const h = 0.006;
-    const a2 = make(integrate(q, p.w, h), [off[0] + mo.v[0] * h, off[1] + mo.v[1] * h, off[2] + mo.v[2] * h]);
+    const q2 = integrate(q, p.w, h);
+    const armNext = wr.peek(body(rot(q2, [0, 1, 0])), dtW + h);
+    const armNow = wr.follow(dirNow, dtW);
+    const make = (qq: Q, armDir: V3): LiveArm => armModel(body(rot(qq, [0, 1, 0])), body(rot(qq, [0, 0, 1])), p.hand, len, armDir);
+    const a = make(q, armNow);
+    // Velocity: the arm a few ms on (along the gyro), minus now.
     const j1 = armJoints(a).head;
-    const j2 = armJoints(a2).head;
+    const j2 = armJoints(make(q2, armNext)).head;
     a.vel = [(j2[0] - j1[0]) / h, (j2[1] - j1[1]) / h, (j2[2] - j1[2]) / h];
     return a;
   }

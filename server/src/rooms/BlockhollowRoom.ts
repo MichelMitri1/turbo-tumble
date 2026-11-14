@@ -22,6 +22,8 @@ export class BlockhollowRoom extends Room {
   private dirty = false;
   /** Open containers: `dim|key` → session id. */
   private locks = new Map<string, string>();
+  /** Counting down to morning while everyone's asleep. */
+  private sleepTimer: { clear(): void } | null = null;
 
   override onCreate(o: BhJoin): void {
     const r = loadRealm(String(o?.realm ?? '').toUpperCase());
@@ -40,7 +42,7 @@ export class BlockhollowRoom extends Room {
     this.onMessage(BhMsg.Pose, (c, p: BhPose) => {
       const peer = this.peers.get(c.sessionId); if (!peer || !p || !isDim(p.dim)) return;
       if (p.dim !== peer.dim) { const was = peer.dim; this.unlockAll(c.sessionId); peer.dim = p.dim; this.broadcast(BhMsg.Peer, this.pub(peer)); this.elect(was); this.elect(p.dim); this.resync(p.dim, c.sessionId); this.sleepCheck(); }
-      peer.sleeping = !!(p.flags & 32) && peer.sleeping;
+      if (peer.sleeping && !(p.flags & 32)) { peer.sleeping = false; this.sleepCheck(); }
       this.broadcast(BhMsg.Pose, { ...p, sid: c.sessionId }, { except: c });
     });
     this.onMessage(BhMsg.Edits, (c, m: { dim: Dim; e: number[] }) => {
@@ -107,7 +109,14 @@ export class BlockhollowRoom extends Room {
       const p = this.peers.get(c.sessionId), text = String(m?.text ?? '').slice(0, 256).trim();
       if (p && text) this.broadcast(BhMsg.Chat, { name: p.name, text });
     });
-    this.onMessage(BhMsg.Sleep, (c, m: { on: boolean }) => { const p = this.peers.get(c.sessionId); if (!p) return; p.sleeping = !!m?.on; this.sleepCheck(); });
+    this.onMessage(BhMsg.Sleep, (c, m: { on: boolean }) => {
+      const p = this.peers.get(c.sessionId); if (!p || p.sleeping === !!m?.on) return;
+      p.sleeping = !!m?.on;
+      // Tell everyone who's in bed and who the night is still waiting for.
+      const over = [...this.peers.values()].filter((q) => q.dim === 'overworld'), up = over.filter((q) => !q.sleeping);
+      if (p.sleeping && p.dim === 'overworld' && night(this.realm.ticks)) this.broadcast(BhMsg.System, { text: up.length ? `${p.name} is in bed (${over.length - up.length}/${over.length}) — waiting for ${up.map((q) => q.name).join(', ')}` : over.length > 1 ? `${p.name} is in bed — everyone's asleep` : `${p.name} is in bed` });
+      this.sleepCheck();
+    });
     this.onMessage(BhMsg.SavePlayer, (c, s: PlayerSave) => {
       const p = this.peers.get(c.sessionId); if (!p || !s || !Array.isArray(s.pos)) return;
       this.realm.players[p.pid] = { name: p.name, save: s }; this.dirty = true;
@@ -177,12 +186,21 @@ export class BlockhollowRoom extends Room {
     this.clients.getById(next)?.send(BhMsg.Auth, { ...msg, data: this.realm.dims[dim].ents });
     for (const p of here) if (p.sid !== next) { this.clients.getById(next)?.send(BhMsg.Resync, {}); break; }
   }
-  /** Everyone in the Overworld asleep at night: skip to morning (Java's default 100%). */
+  /**
+   * Everyone in the Overworld in bed at night: after a few seconds of sleep, it's morning (Java's
+   * default 100%). One player in bed is never enough while another is up — and if anyone gets up
+   * (or arrives) before the night has passed, it doesn't.
+   */
   private sleepCheck(): void {
-    const over = [...this.peers.values()].filter((p) => p.dim === 'overworld');
-    if (!over.length || !over.every((p) => p.sleeping) || !night(this.realm.ticks)) return;
-    const r = this.realm; r.ticks += 24000 - (((r.ticks % 24000) + 24000) % 24000); r.raining = false; r.thunder = false; r.weatherTimer = 14000 + Math.random() * 40000;
-    for (const p of over) p.sleeping = false;
-    this.broadcast(BhMsg.Morning, { ticks: r.ticks }); this.dirty = true;
+    const all = (): Peer[] | null => { const over = [...this.peers.values()].filter((p) => p.dim === 'overworld'); return over.length && over.every((p) => p.sleeping) && night(this.realm.ticks) ? over : null; };
+    if (!all()) { this.sleepTimer?.clear(); this.sleepTimer = null; return; }
+    if (this.sleepTimer) return;
+    this.sleepTimer = this.clock.setTimeout(() => {
+      this.sleepTimer = null;
+      const over = all(); if (!over) return;
+      const r = this.realm; r.ticks += 24000 - (((r.ticks % 24000) + 24000) % 24000); r.raining = false; r.thunder = false; r.weatherTimer = 14000 + Math.random() * 40000;
+      for (const p of over) p.sleeping = false;
+      this.broadcast(BhMsg.Morning, { ticks: r.ticks }); this.dirty = true;
+    }, 4000);
   }
 }

@@ -3,6 +3,8 @@ import * as T from 'three';
 import './styles.css';
 import { Renderer, DEFAULTS, type Settings } from './render/renderer';
 import { U } from './render/shaders';
+import { scheduled, kindFor, WEATHER_TEXT, WEATHER_LOOK, type WeatherKind } from './weather';
+import { EQUIP } from './equipment';
 import { Particles } from './render/particles';
 import { Hand } from './render/hand';
 import { TableBooks } from './render/table-books';
@@ -86,7 +88,23 @@ function boot(): void {
   let ticks = 0, raining = false, rain = 0, weatherTimer = 12000, lightning = 0;
   // Thunder runs on its own timer (as in Java); a storm needs it and rain together.
   let thunder = false, thunderTimer = 12000 + Math.random() * 168000;
-  const thundering = (): boolean => world.dim === 'overworld' && raining && thunder && rain > 0.6;
+  const thundering = (): boolean => settings.wxThunder && world.dim === 'overworld' && raining && thunder && rain > 0.6;
+  // Severe weather (see weather.ts): what's happening where the player stands, refreshed every tick.
+  const WX_SWITCH: Record<WeatherKind, keyof Settings> = { sandstorm: 'wxSandstorm', hurricane: 'wxHurricane', hail: 'wxHail', blizzard: 'wxBlizzard', fog: 'wxFog', quake: 'wxQuake', meteors: 'wxMeteors' };
+  let wx: { kind: WeatherKind; k: number; wind: [number, number] } | null = null, wxSeen = '', exposure = 0;
+  /** Test hook: force a kind of weather (null: back to the schedule). */
+  let wxForce: WeatherKind | null = null;
+  function forecast(): typeof wx {
+    if (world.dim !== 'overworld') return null;
+    if (wxForce) return { kind: wxForce, k: 1, wind: [0.8, 0.6] };
+    const s = scheduled(world.seed, ticks);
+    if (!s) return null;
+    const biome = world.gen.column(Math.floor(player.body.x), Math.floor(player.body.z)).biome, kind = kindFor(s.front, DRY.has(biome), COLD.has(biome));
+    if (!kind || !settings[WX_SWITCH[kind]] || (kind === 'meteors' && (!isNight() || raining))) return null;
+    return { kind, k: s.k, wind: s.wind };
+  }
+  /** Where the player is while asleep (on the bed) and where they lay down from. */
+  let sleepBed: [number, number, number] | null = null, sleepFrom: [number, number, number] | null = null;
   let pendingSave: SaveData | undefined, paused = false, hudHidden = false, debug = false, sleeping = 0, deathMsg = '';
   let dimensions: Partial<Record<Dim,DimensionSave>> = {}, initialized = new Set<string>();
   let portalLinks: NonNullable<SaveData['portalLinks']> = {}, portalTicks=0, portalCooldown=0, traveling=false;
@@ -98,7 +116,7 @@ function boot(): void {
   const blockEntities = new Map<string, BlockEntity>();
   const input: Input = { keys: new Set(), left: false, right: false, leftHit: false, rightHit: false };
   const dayTime = (): number => ((ticks % 24000) + 24000) % 24000;
-  const rainAt = (x: number, y: number, z: number): boolean => world.dim === 'overworld' && raining && !DRY.has(world.gen.column(Math.floor(x), Math.floor(z)).biome) && !COLD.has(world.gen.column(Math.floor(x), Math.floor(z)).biome) && y <= 100;
+  const rainAt = (x: number, y: number, z: number): boolean => settings.wxRain && world.dim === 'overworld' && raining && !DRY.has(world.gen.column(Math.floor(x), Math.floor(z)).biome) && !COLD.has(world.gen.column(Math.floor(x), Math.floor(z)).biome) && y <= 100;
   const isNight = (): boolean => { if(world.dim!=='overworld')return true; const t = dayTime(); return t > 12540 && t < 23460; };
 
   const screens = new Screens(root, {
@@ -134,7 +152,11 @@ function boot(): void {
     teleportToSpawn: () => teleportToSpawn(),
     get online() { return mp ? { code: mp.welcome.realm.id, lan: mp.lan } : null; },
     quit: () => { void save(); if (mp) { const m = mp; mp = null; void m.leave(); } state = 'title'; paused = false; hud.el.hidden = true; ents?.clear(); books.clear(); particles.clear(); r.setTarget(0, 0, 0, null, -1); r.fx.set(0, 0.5, 0, 0); setWorld(new World('title-screen')); menus.title(); },
-    respawn: () => { const [x, y, z] = respawnPoint(); player.respawn(x, y, z); lock(); },
+    respawn: (atDeath) => {
+      const back = atDeath ? player.lastDeath : null, [x, y, z] = respawnPoint();
+      player.respawn(x, y, z); lock();
+      if (back) teleportToPoint(back, 'Back where you died — careful');
+    },
   });
 
   function setWorld(w: World): void { r.clearChunks(); world = w; loader.attach(w); w.onUnload = (c) => r.dropChunk(c); }
@@ -142,14 +164,19 @@ function boot(): void {
 
   const ctx: Ctx = {
     get world() { return world; }, get sim() { return sim; }, get ents() { return ents; }, particles, sound, hud, screens, blockEntities, isNight,
-    sleep: () => { sleeping = 1; sleepEl.style.opacity = '1'; mp?.sleep(true); },
+    sleep: (x, y, z) => {
+      // Into the bed: you lie there (and are seen lying there) until morning or until you get up.
+      const b = player.body; sleepFrom = [b.x, b.y, b.z]; sleepBed = [x + 0.5, y + 0.5625, z + 0.5];
+      sleeping = 1; sleepEl.style.opacity = '1'; mp?.sleep(true);
+    },
+    keepInventory: () => settings.keepInventory,
     get netUse() { return mp ? (m: Mob, slot: number) => mp!.netUse(m, slot) : undefined; },
     get netOpen() { return mp ? (keys: string[], open: () => void) => mp!.netOpen(keys, open) : undefined; },
     rainAt: (x, y, z) => rainAt(x, y, z),
     died: (cause) => {
       const b = player.body; player.lastDeath = { dim: world.dim, pos: [b.x, b.y, b.z] };
       const slain: Record<string, string> = { zombie: 'Zombie', spider: 'Spider', cave_spider: 'Cave Spider', enderman: 'Enderman', piglin: 'Piglin', zombified_piglin: 'Zombified Piglin', wither_skeleton: 'Wither Skeleton', vindicator: 'Vindicator', silverfish: 'Silverfish', magma_cube: 'Magma Cube', creeper: 'Creeper', drowned: 'Drowned' };
-      deathMsg = ({ fall: 'You fell from a high place', drown: 'You drowned', lava: 'You tried to swim in lava', explosion: 'You blew up', anvil: 'You were squashed by a falling anvil', cactus: 'You were pricked to death', skeleton:'You were shot by a Skeleton', blaze: 'You were fireballed by Blaze', dragon: 'You were slain by Ender Dragon', pearl: 'You hit the ground too hard', fire: 'You burned to death', magma: 'You discovered the floor was lava', starve: 'You starved to death', suffocate: 'You suffocated in a wall', void: 'You fell out of the world', lightning: 'You were struck by lightning', trident: 'You were impaled by Drowned' } as Record<string, string>)[cause] ?? (slain[cause] ? `You were slain by ${slain[cause]}` : 'You died');
+      deathMsg = ({ fall: 'You fell from a high place', drown: 'You drowned', lava: 'You tried to swim in lava', explosion: 'You blew up', anvil: 'You were squashed by a falling anvil', cactus: 'You were pricked to death', skeleton:'You were shot by a Skeleton', blaze: 'You were fireballed by Blaze', dragon: 'You were slain by Ender Dragon', pearl: 'You hit the ground too hard', fire: 'You burned to death', magma: 'You discovered the floor was lava', starve: 'You starved to death', suffocate: 'You suffocated in a wall', void: 'You fell out of the world', lightning: 'You were struck by lightning', hail: 'You were pelted to death by hail', trident: 'You were impaled by Drowned' } as Record<string, string>)[cause] ?? (slain[cause] ? `You were slain by ${slain[cause]}` : 'You died');
       const by = /^(player|arrow):(.+)$/.exec(cause); if (by) deathMsg = by[1] === 'arrow' ? `You were shot by ${by[2]}` : `You were slain by ${by[2]}`;
       mp?.died(deathMsg);
       paused = true; screens.close(); if (document.pointerLockElement) document.exitPointerLock(); menus.death(deathMsg);
@@ -367,7 +394,11 @@ function boot(): void {
     const b = player.body;
     return { dim: world.dim, pos: [b.x, b.y, b.z], yaw: player.yaw, pitch: player.pitch, health: player.health, hunger: player.hunger, saturation: player.saturation, air: player.air, inv: player.inv as PlayerSave['inv'], selected: player.selected, spawn: player.spawn, lastSpawn: player.lastSpawn, lastDeath: player.lastDeath, flying: player.flying, xpLevel: player.xpLevel, xpProgress: player.xpProgress, xpTotal: player.xpTotal, enchantSeed: player.enchantSeed, portalLinks };
   }
-  const wake = (): void => { sleeping = 0; sleepEl.style.opacity = '0'; };
+  const wake = (): void => {
+    sleeping = 0; sleepEl.style.opacity = '0';
+    if (sleepFrom && player.alive) { const b = player.body; b.set(sleepFrom[0], sleepFrom[1], sleepFrom[2]); b.vx = b.vy = b.vz = 0; b.fallDist = 0; }
+    sleepFrom = sleepBed = null;
+  };
   const game: MpGame = {
     get world() { return world; }, get ents() { return ents; }, get sim() { return sim; }, get player() { return player; },
     blockEntities, get initialized() { return initialized; }, get dragon() { return dragon; }, get sleeping() { return sleeping > 0; },
@@ -444,7 +475,7 @@ function boot(): void {
     player.selected = i; player.resetMining(); player.eat = 0;player.bowCharge=0;player.blocking=false;player.blockTicks=0; hud.hotbar(player.inv, i);
     const s = player.held(); if (s) hud.itemName(itemName(s.id));
   }
-  addEventListener('wheel', (e) => { if (active()) select((player.selected + (e.deltaY > 0 ? 1 : 8)) % 9); }, { passive: true });
+  addEventListener('wheel', (e) => { if (active() && settings.wheel) select((player.selected + (e.deltaY > 0 ? 1 : 8)) % 9); }, { passive: true });
   addEventListener('keydown', (e) => {
     if (state !== 'playing' || (e.target as HTMLElement).tagName === 'INPUT') return;
     if (['Space', 'Tab', 'F1', 'F3', 'F5'].includes(e.code)) e.preventDefault();
@@ -517,13 +548,34 @@ function boot(): void {
       const a = Math.random() * Math.PI * 2, d = 8 + Math.random() * 88, x = Math.floor(b.x + Math.cos(a) * d), z = Math.floor(b.z + Math.sin(a) * d);
       if (world.ready(x, z) && !DRY.has(world.gen.column(x, z).biome) && !COLD.has(world.gen.column(x, z).biome)) { let y = H - 2; while (y > 1 && world.get(x, y - 1, z) === 0) y--; ents.add(new Lightning(ents, x + 0.5, y, z + 0.5)); }
     }
+    // Severe weather: wind that shoves you about in the open, hail on a bare head, the ground shaking.
+    wx = forecast();
+    if (!wx) wxSeen = '';
+    else {
+      if (wxSeen !== wx.kind) { wxSeen = wx.kind; hud.actionbar(WEATHER_TEXT[wx.kind], 5); }
+      const k = wx.k, open = world.sky(Math.floor(b.x), Math.floor(Math.min(H - 1, b.y + 1.7)), Math.floor(b.z)) === 15, moved = player.alive && !player.creative && !sleeping;
+      if (wx.kind === 'hurricane' || wx.kind === 'sandstorm' || wx.kind === 'blizzard') {
+        if (open && moved) { const push = (wx.kind === 'hurricane' ? 0.016 : 0.007) * k * (0.6 + 0.4 * Math.sin(ticks * 0.07)); b.vx += wx.wind[0] * push; b.vz += wx.wind[1] * push; }
+        if (ticks % 45 === 0) sound.play(wx.kind === 'hurricane' ? 'wind_howl' : 'wind_gust', undefined, undefined, undefined, k * (open ? 1 : 0.35), 0.8 + Math.random() * 0.4);
+        // A hurricane's own lightning: sheet flashes in the cloud (no bolts — those are the thunderstorm's).
+        if (wx.kind === 'hurricane' && k > 0.5 && Math.random() < 0.005) { lightning = 1; setTimeout(() => sound.play('thunder', undefined, undefined, undefined, 0.7), 300 + Math.random() * 1600); }
+      } else if (wx.kind === 'hail') {
+        if (ticks % 6 === 0) sound.play('hail', undefined, undefined, undefined, k * (open ? 0.7 : 0.25), 0.8 + Math.random() * 0.5);
+        if (open && moved && k > 0.4 && ticks % 40 === 0 && !player.inv[EQUIP.helmet]) player.hurt(1, undefined, undefined, 'hail');
+      } else if (wx.kind === 'quake') {
+        if (ticks % 28 === 0) sound.play('quake', undefined, undefined, undefined, 0.4 + k * 0.7, 0.85 + Math.random() * 0.3);
+        if (b.onGround && moved) { b.vx += (Math.random() - 0.5) * 0.07 * k; b.vz += (Math.random() - 0.5) * 0.07 * k; }
+      }
+    }
+    // In bed: you stay there.
+    if (sleeping > 0 && sleepBed) { b.set(sleepBed[0], sleepBed[1], sleepBed[2]); b.vx = b.vy = b.vz = 0; b.fallDist = 0; }
     // Sleeping: fade out, skip to morning, fade in.
     // Realms: everyone in the Overworld has to sleep; the server calls the morning.
     if (mp && sleeping > 0) {
       if (sleeping < 61) sleeping++;
-      if (sleeping % 40 === 0 || sleeping === 61) hud.actionbar('Sleeping… everyone in the Overworld has to be in bed', 2);
+      if (sleeping % 40 === 0 || sleeping === 61) hud.actionbar('In bed… the night passes once everyone in the Overworld is in bed (Shift to get up)', 2);
       if (player.hurtTime > 0 || !player.alive || input.keys.has('ShiftLeft') || input.keys.has('KeyW')) { wake(); mp.sleep(false); }
-    } else if (sleeping > 0 && ++sleeping > 60) { ticks += 24000 - dayTime(); raining = false; weatherTimer = 14000 + Math.random() * 40000; sleeping = 0; sleepEl.style.opacity = '0'; player.health = Math.min(20, player.health + 2); hud.actionbar('Good morning'); }
+    } else if (sleeping > 0 && ++sleeping > 60) { ticks += 24000 - dayTime(); raining = false; weatherTimer = 14000 + Math.random() * 40000; wake(); player.health = Math.min(20, player.health + 2); hud.actionbar('Good morning'); }
     // Ambient block effects near the player (torch flames, furnace embers, lava pops).
     for (let i = 0; i < 260; i++) {
       const x = Math.floor(b.x + (Math.random() - 0.5) * 28), y = Math.floor(b.y + (Math.random() - 0.5) * 20), z = Math.floor(b.z + (Math.random() - 0.5) * 28), v = world.get(x, y, z), id = v >> 4;
@@ -593,12 +645,19 @@ function boot(): void {
     // Camera
     const [ex, ey, ez] = player.eyePos(a);
     cam.position.set(ex, ey, ez); cam.rotation.set(player.pitch, player.yaw, 0);
+    // How much of the weather reaches you (none of the dust or fog follows you down a mine).
+    exposure += (world.sky(Math.floor(ex), Math.floor(Math.min(H - 1, ey)), Math.floor(ez)) / 15 - exposure) * Math.min(1, dt * 2);
     const walk = player.pWalk + (player.walk - player.pWalk) * a, bob = settings.bobbing ? player.pBob + (player.bob - player.pBob) * a : 0;
     const bx = Math.sin(walk * Math.PI) * bob * 0.5, by = -Math.abs(Math.cos(walk * Math.PI) * bob);
     cam.translateX(bx); cam.translateY(by);
     cam.rotateZ(Math.sin(walk * Math.PI) * bob * 0.05); cam.rotateX(Math.abs(Math.cos(walk * Math.PI - 0.2) * bob) * 0.08);
     if (player.hurtTime > 0) { const h = (player.hurtTime - a) / 10; cam.rotateZ(Math.sin(h * h * h * h * Math.PI) * 0.24); }
     if (!player.alive) cam.rotateZ(0.5);
+    // An earthquake shakes the view hard; a hurricane buffets it.
+    if (wx && !paused) {
+      const sh = wx.kind === 'quake' ? 0.1 * wx.k : wx.kind === 'hurricane' ? 0.012 * wx.k * exposure : 0;
+      if (sh) { cam.position.x += Math.sin(now * 0.047) * sh; cam.position.y += Math.sin(now * 0.061 + 1) * sh * 0.7; cam.position.z += Math.sin(now * 0.053 + 2) * sh; cam.rotateZ(Math.sin(now * 0.039) * sh * 0.25); }
+    }
     const eyeBlock = world.at(ex, ey, ez) >> 4, under = isWaterlike(eyeBlock) ? 1 : eyeBlock === B.lava ? 2 : 0;
     let surface = Math.floor(ey);
     if (under === 1) while (surface < H && isWaterlike(world.id(Math.floor(ex), surface, Math.floor(ez)))) surface++;
@@ -615,8 +674,19 @@ function boot(): void {
     if (under === 1 && col) underCol.setRGB(col.tint[ci * 9 + 6] / 255, col.tint[ci * 9 + 7] / 255, col.tint[ci * 9 + 8] / 255, T.SRGBColorSpace).multiplyScalar(0.12 + r.dayLight * 0.55);
     else if (under === 2) underCol.setRGB(2.4, 0.5, 0.06);
     const heldDef = player.held() ? items[player.held()!.id] : null, offDef=player.inv[40]?items[player.inv[40]!.id]:null, offLight=offDef?.block!==undefined?defs[offDef.block].emit:0, heldLight = Math.max(offLight, heldDef?.block !== undefined ? defs[heldDef.block].emit : heldDef?.id === 'lava_bucket' ? 15 : 0);
-    const biome = col ? col.biome[ci] : 0, wet = (world.dim==='overworld'?rain:0) * (DRY.has(biome) ? 0 : 1);
+    const biome = col ? col.biome[ci] : 0;
+    // Rain as the sky has it — plus a hurricane's or a hailstorm's own downpour.
+    const wet = Math.max(settings.wxRain ? (world.dim==='overworld'?rain:0) * (DRY.has(biome) ? 0 : 1) : 0, wx?.kind === 'hurricane' ? wx.k : wx?.kind === 'hail' ? wx.k * 0.45 : 0);
     r.setEnvironment((dayTime() + (paused ? 0 : a)) / 24000, Math.floor(ticks / 24000), wet, under, under ? underCol : null, heldLight, dt, world.dim, BIOMES[biome]);
+    if (wx) {
+      // The storm's own air: its colour over the sky and the distance, thicker fog, a dimmer sun.
+      const look = WEATHER_LOOK[wx.kind], s = wx.k * (wx.kind === 'quake' ? 1 : exposure), light = 0.1 + r.dayLight * 0.9;
+      if (look.fog > 0) {
+        tmp.setRGB(look.tint[0] * light, look.tint[1] * light, look.tint[2] * light);
+        U.uHorizon.value.lerp(tmp, Math.min(1, s * 0.92)); U.uZenith.value.lerp(tmp, Math.min(1, s * 0.85));
+        U.uFog.value.z += look.fog * s; U.uSunCol.value.multiplyScalar(1 - Math.min(1, s) * (0.4 + look.dim)); U.uAmbient.value.multiplyScalar(1 - look.dim * s * 0.6); U.uStars.value *= 1 - s;
+      }
+    }
     if (lightning > 0) { lightning = Math.max(0, lightning - dt * 3.5); U.uAmbient.value.lerp(tmp.setRGB(1.6, 1.7, 2), lightning * 0.8); }
     r.fx.x = under === 1 ? 1 : 0; r.fx.y = 0.5 + (player.health <= 6 && !player.creative ? 0.5 : 0); r.fx.z = Math.max(0, Math.max(r.fx.z - dt * 2.5, player.hurtTime > 0 ? player.hurtTime / 14 : 0));
     if (!player.alive) r.fx.z = 0.9;
@@ -630,7 +700,16 @@ function boot(): void {
 
     // Entities, particles, hand
     ents.render(a); books.render(a, world); mp?.render(a);
-    if (!paused) { particles.update(dt, world); if (wet > 0.02) particles.weather(world, ex, ey, ez, wet, COLD.has(biome) || ey > 100, dt); }
+    if (!paused) {
+      particles.update(dt, world);
+      if (wx?.kind === 'hurricane') particles.slantRain(world, ex, ey, ez, wx.wind[0], wx.wind[1], wx.k, dt);
+      else if (wet > 0.02) particles.weather(world, ex, ey, ez, wet, COLD.has(biome) || ey > 100, dt);
+      if (wx?.kind === 'sandstorm') particles.blown(world, ex, ey, ez, wx.wind[0], wx.wind[1], wx.k, dt, [0.86, 0.68, 0.42], false);
+      else if (wx?.kind === 'blizzard') { particles.blown(world, ex, ey, ez, wx.wind[0], wx.wind[1], wx.k, dt, [1, 1, 1], true); particles.blown(world, ex, ey, ez, wx.wind[0], wx.wind[1], wx.k * 0.35, dt, [0.95, 0.97, 1], false); }
+      else if (wx?.kind === 'hail') particles.hail(world, ex, ey, ez, wx.k, dt);
+      else if (wx?.kind === 'quake') particles.quakeDust(world, b.x, b.y, b.z, wx.k, dt);
+      else if (wx?.kind === 'meteors' && Math.random() < dt * 1.5 * wx.k) particles.meteor(ex, ey, ez);
+    }
     if (hand) {
       hand.root.visible = player.alive && !hudHidden;
       const sw = player.swinging ? player.pSwing + ((player.swing < player.pSwing ? 1 : player.swing) - player.pSwing) * a : 0;
@@ -664,6 +743,7 @@ function boot(): void {
     get state() { return state; }, get player() { return player; }, get world() { return world; }, get ents() { return ents; }, get sim() { return sim; }, r, menus, screens, input, settings, hud, particles, books,
     start: (seed = 'test', mode: 'survival' | 'creative' = 'creative') => start({ id: 'autotest', name: 'Test', seed, mode, created: 0, played: 0 }, undefined),
     setTime: (t: number) => { ticks = t; }, setRain: (v: boolean) => { raining = v; rain = v ? 1 : 0; weatherTimer = 1e9; }, tick, isNight,
+    setWeather: (k: WeatherKind | null) => { wxForce = k; }, get weather() { return wx; }, wake,
     setThunder: (v: boolean) => { thunder = v; thunderTimer = 1e9; }, get thundering() { return thundering(); }, strike: (x: number, y: number, z: number) => ents.add(new Lightning(ents, x, y, z)),
     spawnMob: (kind: Mob['kind'], x: number, y: number, z: number) => ents.add(new Mob(ents.h, kind, x, y, z)),
     unpause: () => { paused = false; menus.hide(); }, get paused() { return paused; }, travel, snapshotDimension, get dimensions(){snapshotDimension();return dimensions;}, get dragon(){return dragon;}, captureSave, restore:(data:SaveData)=>start(meta!,data), mk, B, joinRealm, get mp() { return mp; }, blockEntities,

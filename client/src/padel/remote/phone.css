@@ -118,3 +118,12 @@ canvas.gauge {
 .grow {
   flex: 1;
 }
+.link {
+  margin-top: 10px;
+  background: none;
+  border: 0;
+  color: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+}

@@ -113,6 +113,54 @@ export class Particles {
       else this.add(x, y, z, 0, -19 - Math.random() * 4, 0, 1.4, 0.28, 0, 3, TILE.rain, 0, 0, 1, 0.75, 0.82, 1, 0.55);
     }
   }
+  /** Wind-driven dust or snow sweeping past the camera (sandstorms, blizzards): big soft puffs that don't collide. */
+  blown(world: World, cx: number, cy: number, cz: number, wx: number, wz: number, amount: number, dt: number, col: [number, number, number], snow: boolean): void {
+    const count = Math.floor(amount * (snow ? 420 : 300) * dt + Math.random());
+    for (let i = 0; i < count; i++) {
+      // Spawned upwind, so they cross the view.
+      const x = cx - wx * 9 + (Math.random() - 0.5) * 26, z = cz - wz * 9 + (Math.random() - 0.5) * 26, y = cy - 3 + Math.random() * 9;
+      if (world.sky(Math.floor(x), Math.floor(Math.min(127, Math.max(1, y))), Math.floor(z)) < 15) continue;
+      const sp = 9 + Math.random() * 8, s = 0.75 + Math.random() * 0.25;
+      if (snow) this.add(x, y, z, wx * sp, -1.5 - Math.random() * 1.5, wz * sp, 2.2, 0.3, 0, 4, TILE.snow, 0, 0, 1, 1, 1, 1, 0.95);
+      else this.add(x, y, z, wx * sp, (Math.random() - 0.5) * 1.2, wz * sp, 2.2, 0.9 + Math.random() * 1.3, 0, 4, SMOKE[3 + Math.floor(Math.random() * 3)], 0, 0, 1, col[0] * s, col[1] * s, col[2] * s, 0.5);
+    }
+  }
+  /** Rain driven sideways by a gale (hurricanes). */
+  slantRain(world: World, cx: number, cy: number, cz: number, wx: number, wz: number, amount: number, dt: number): void {
+    const count = Math.floor(amount * 1300 * dt + Math.random());
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 14, x = cx + Math.cos(a) * r - wx * 4, z = cz + Math.sin(a) * r - wz * 4, y = cy + 3 + Math.random() * 8;
+      if (world.sky(Math.floor(x), Math.floor(Math.min(127, y)), Math.floor(z)) < 15) continue;
+      this.add(x, y, z, wx * 9, -21 - Math.random() * 4, wz * 9, 1.2, 0.3, 0, 3, TILE.rain, 0, 0, 1, 0.7, 0.78, 0.95, 0.6);
+    }
+  }
+  /** Hailstones: white pellets that fall fast and skitter where they land. */
+  hail(world: World, cx: number, cy: number, cz: number, amount: number, dt: number): void {
+    const count = Math.floor(amount * 380 * dt + Math.random());
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 13, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r, y = cy + 5 + Math.random() * 7;
+      if (world.sky(Math.floor(x), Math.floor(Math.min(127, y)), Math.floor(z)) < 15) continue;
+      this.add(x, y, z, (Math.random() - 0.5) * 2, -17 - Math.random() * 5, (Math.random() - 0.5) * 2, 1.6, 0.09 + Math.random() * 0.06, 14, 0, TILE.dot, 0, 0, 1, 0.92, 0.96, 1, 1);
+    }
+  }
+  /** Earthquake: dust shaken up from the ground around the player. */
+  quakeDust(world: World, cx: number, cy: number, cz: number, amount: number, dt: number): void {
+    const count = Math.floor(amount * 70 * dt + Math.random());
+    for (let i = 0; i < count; i++) {
+      const x = cx + (Math.random() - 0.5) * 18, z = cz + (Math.random() - 0.5) * 18; let y = Math.floor(cy) + 2;
+      while (y > cy - 6 && !defs[world.id(Math.floor(x), y - 1, Math.floor(z))].solid) y--;
+      if (defs[world.id(Math.floor(x), y, Math.floor(z))].solid) continue;
+      const v = world.get(Math.floor(x), y - 1, Math.floor(z));
+      if (Math.random() < 0.5) this.blockHit(x, y + 0.1, z, v, 2, 0.4); else this.smoke(x, y + 0.1, z, 1, 0.5, 0.4, 0.35);
+    }
+  }
+  /** A shooting star: a bright head with a fading tail, high in the sky. */
+  meteor(cx: number, cy: number, cz: number): void {
+    const a = Math.random() * Math.PI * 2, d = 10 + Math.random() * 34, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, y = cy + 38 + Math.random() * 26;
+    const b = a + Math.PI / 2 + (Math.random() - 0.5), sp = 40 + Math.random() * 25, vx = Math.cos(b) * sp, vz = Math.sin(b) * sp, vy = -18 - Math.random() * 14, life = 0.7 + Math.random() * 0.5;
+    const warm = Math.random() < 0.3;
+    for (let i = 0; i < 9; i++) { const t = i * 0.022; this.add(x - vx * t, y - vy * t, z - vz * t, vx, vy, vz, life * (1 - i * 0.06), (2.2 - i * 0.2) * (0.8 + Math.random() * 0.2), 0, 2, TILE.crit, 0, 0, 1, 1, warm ? 0.8 : 0.95, warm ? 0.55 : 1, 2); }
+  }
   clear(): void { this.n = 0; this.geo.instanceCount = 0; }
 
   update(dt: number, world: World): void {

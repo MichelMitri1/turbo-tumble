@@ -33,7 +33,7 @@ const paneBoxes = (_m: number, conn: number): Box[] => {
   if (out.length === 1) out.push([7, 0, 7, 9, 16, 9]);
   return out;
 };
-const doorBox = (m: number): Box => rotBox(m & 4 ? [0, 0, 0, 3, 16, 16] : [0, 0, 0, 16, 16, 3], m & 3);
+const doorBox = (m: number, mirror = 0): Box => rotBox(m & 4 ? (mirror & 1 ? [13, 0, 0, 16, 16, 16] : [0, 0, 0, 3, 16, 16]) : [0, 0, 0, 16, 16, 3], m & 3);
 /** Wall-attached quads from a face bitmask (1 south, 2 west, 4 north, 8 east; 0 = ceiling). */
 const faceBoxes = (m: number): Box[] => {
   const out: Box[] = [];
@@ -59,8 +59,8 @@ export function defineMore(): void {
       collision: (m) => (m & 4 ? [] : [rotBox([0, 0, 6, 16, 24, 10], m & 3)]), select: (m) => rotBox([0, 0, 6, 16, 16, 10], m & 3),
     });
     if (w !== 'oak') add(`${w}_door`, `${name} Door`, `${w}_door_bottom`, {
-      ...wood(3), shape: 'boxes', opaque: false, opacity: 0, cutout: true, texMode: 'meta', item: `${w}_door`,
-      metaTex: Array.from({ length: 16 }, (_, m) => texList(m & 8 ? `${w}_door_top` : `${w}_door_bottom`)), boxes: (m) => [doorBox(m)], select: doorBox, drops: () => one(`${w}_door`),
+      ...wood(3), shape: 'boxes', opaque: false, opacity: 0, cutout: true, texMode: 'meta', item: `${w}_door`, connects: true, door: true,
+      metaTex: Array.from({ length: 16 }, (_, m) => texList(m & 8 ? `${w}_door_top` : `${w}_door_bottom`)), boxes: (m, conn) => [doorBox(m, conn)], drops: () => one(`${w}_door`),
     });
     add(`${w}_trapdoor`, `${name} Trapdoor`, w === 'oak' ? 'door_top' : `${w}_door_top`, { ...wood(3), shape: 'boxes', opaque: false, opacity: 0, cutout: true, boxes: (m) => [m & 4 ? rotBox([0, 0, 13, 16, 16, 16], m & 3) : m & 8 ? [0, 13, 0, 16, 16, 16] : [0, 0, 0, 16, 3, 16]] });
   }
