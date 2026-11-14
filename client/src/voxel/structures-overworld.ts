@@ -7,13 +7,15 @@ const v=(key:string,meta=0)=>mk(B[key],meta);
 const piece=(b:Piece['b'],build:Piece['build']):Piece=>({b,build});
 const weathered=(c:SCtx)=>()=>v(c.rng()<.25?'mossy_stone_bricks':c.rng()<.2?'cracked_stone_bricks':'stone_bricks');
 function room(c:SCtx,x:number,y:number,z:number,w:number,h:number,d:number,wall:number,floor:number){c.fill(x,y,z,x+w-1,y+h-1,z+d-1,0);c.shell(x,y,z,x+w-1,y+h-1,z+d-1,wall);c.fill(x,y,z,x+w-1,y,z+d-1,floor);}
+/** One workstation per house, so the villager inside takes that profession. */
+const JOBS=['composter','barrel','loom','fletching_table','lectern','cartography_table','brewing_stand','smoker','cauldron','stonecutter','blast_furnace','grindstone','smithing_table'].filter(k=>B[k]!==undefined);
 function house(c:SCtx,x:number,y:number,z:number,wood='oak',table='village_house',job=false){
  const plank=v(`${wood}_planks`),log=v(`${wood}_log`);room(c,x,y,z,7,6,8,plank,v('cobblestone'));
  for(const xx of [x,x+6])for(const zz of [z,z+7]){c.fill(xx,y,zz,xx,y+4,zz,log);c.pillar(xx,y,zz,v('cobblestone'));}
  for(const xx of [x,x+6])c.fill(xx,y+2,z+3,xx,y+3,z+4,v('glass_pane'));
  c.fill(x+3,y+1,z+7,x+3,y+2,z+7,0);c.set(x+3,y+1,z+7,v(`${wood}_door`,2));c.set(x+3,y+2,z+7,v(`${wood}_door`,10));
  for(let k=0;k<4;k++)c.fill(x-1+k,y+5+k,z-1,x+7-k,y+5+k,z+8,plank);
- c.set(x+1,y+1,z+2,v('bed'));c.set(x+1,y+1,z+3,v('bed',4));c.set(x+5,y+1,z+1,v(job?'furnace':'crafting_table'));c.chest(x+4,y+1,z+1,0,table);c.set(x+3,y+3,z+6,v('torch'));c.mob(x+3,y+1,z+4,'villager');
+ c.set(x+1,y+1,z+2,v('bed'));c.set(x+1,y+1,z+3,v('bed',4));c.set(x+5,y+1,z+1,v(job?['blast_furnace','grindstone','smithing_table'][Math.floor(c.rng()*3)]:JOBS[Math.floor(c.rng()*JOBS.length)]));c.set(x+1,y+1,z+5,v(job?'furnace':'crafting_table'));c.chest(x+4,y+1,z+1,0,table);c.set(x+3,y+3,z+6,v('torch'));c.mob(x+3,y+1,z+4,'villager');
 }
 const land=(g:Gen,x:number,z:number)=>{const c=g.column(x,z);return c.h>SEA+1&&c.h<92?c.h:null;};
 register({id:'village',dim:'overworld',region:24,sep:8,chance:.75,radius:40,fit:(g,x,z)=>{const c=g.column(x,z);return [BI.PLAINS,BI.SUNFLOWER_PLAINS,BI.DESERT,BI.SAVANNA,BI.TAIGA,BI.SNOWY_PLAINS].includes(c.biome)&&c.h>SEA+1?c.h:null;},build:(g,x,_y,z)=>[piece([-24,-8,-24,24,14,24],c=>{
@@ -22,6 +24,7 @@ register({id:'village',dim:'overworld',region:24,sep:8,chance:.75,radius:40,fit:
  c.fill(-2,0,-2,2,0,2,v('cobblestone'));c.fill(-1,0,-1,1,0,1,v('water'));for(const xx of [-2,2])for(const zz of [-2,2])c.fill(xx,1,zz,xx,4,zz,v(`${wood}_fence`));c.fill(-3,5,-3,3,5,3,v(`${wood}_slab`));c.set(0,6,0,v('bell'));
  house(c,-15,0,-16,wood,table);house(c,8,0,-16,wood,'village_blacksmith',true);house(c,-15,0,8,wood,table);house(c,8,0,8,wood,table);
  for(let xx=-5;xx<=5;xx++)for(let zz=10;zz<=19;zz++){c.set(xx,0,zz,v(xx===0?'water':'farmland',7));if(xx!==0)c.set(xx,1,zz,v('wheat',7));}
+ c.mob(5,1,0,'villager');c.mob(-5,1,4,'villager');if(c.rng()<.7)c.mob(4,1,5,'cat');if(b===BI.DESERT)c.mob(-6,1,-6,'camel');
 })]});
 register({id:'witch_hut',dim:'overworld',region:16,sep:6,chance:.8,radius:12,fit:(g,x,z)=>[BI.SWAMP,BI.MANGROVE_SWAMP].includes(g.column(x,z).biome)?Math.max(SEA+2,g.column(x,z).h+1):null,build:()=>[piece([-5,-10,-5,5,8,5],c=>{
  room(c,-3,0,-4,7,5,9,v('spruce_planks'),v('spruce_planks'));for(const xx of [-3,3])for(const zz of [-4,4]){c.fill(xx,-7,zz,xx,3,zz,v('oak_log'));c.pillar(xx,-7,zz,v('oak_log'),20);}c.fill(-4,5,-5,4,5,5,v('spruce_slab'));c.fill(-3,6,-4,3,6,4,v('spruce_slab'));c.fill(-1,1,4,1,2,4,0);c.set(2,1,-2,v('cauldron'));c.set(-2,1,-2,v('crafting_table'));c.set(2,1,0,v('brewing_stand'));c.chest(-2,1,1,0,'village_house');c.mob(0,1,0,'witch');

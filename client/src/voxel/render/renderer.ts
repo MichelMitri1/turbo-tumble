@@ -113,7 +113,7 @@ export class Renderer {
   private makeMaterial(trans: boolean): T.ShaderMaterial {
     const m = new T.ShaderMaterial({
       vertexShader: SH.TERRAIN_VERT, fragmentShader: SH.TERRAIN_FRAG, defines: trans ? { TRANSLUCENT: 1 } : {},
-      uniforms: { ...U, uLightOv: { value: new T.Vector3(-1, 0, 0) }, uOpacity: { value: 1 }, uFlash: { value: new T.Vector4(1, 1, 1, 0) } },
+      uniforms: { ...U, uLightOv: { value: new T.Vector3(-1, 0, 0) }, uOpacity: { value: 1 }, uFlash: { value: new T.Vector4(1, 1, 1, 0) }, uGlint: { value: 0 } },
       transparent: trans, depthWrite: !trans,
     });
     if (trans) { m.blending = T.CustomBlending; m.blendSrc = T.SrcAlphaFactor; m.blendDst = T.OneMinusSrcAlphaFactor; m.blendSrcAlpha = T.ZeroFactor; m.blendDstAlpha = T.OneMinusSrcAlphaFactor; }
@@ -333,7 +333,7 @@ export class Renderer {
     this.moon.position.copy(cp).addScaledVector(sunDir, -900); this.moon.lookAt(cp);
     this.moonTex.offset.set((phase % 4) * 0.25, phase < 4 ? 0.5 : 0);
     (this.moon.material as T.MeshBasicMaterial).color.setRGB(0.9, 0.95, 1.1).multiplyScalar(1.6 * dry * dry * (1 - dayF * 0.75));
-    this.sun.visible = this.moon.visible = under < 0.5;
+    this.sun.visible = this.moon.visible = under < 1.5;
     const m = new T.Matrix4().makeRotationZ(a).premultiply(new T.Matrix4().makeRotationX(tilt));
     (this.skyMat.uniforms.uStarRot.value as T.Matrix3).setFromMatrix4(m).transpose();
     // Clouds drift west, re-centred on a repeating 768-block sheet.
@@ -341,7 +341,7 @@ export class Renderer {
     this.clouds.children.forEach((c, i) => c.position.set((bx + (i & 1)) * SPAN - drift, 150, (bz + (i >> 1)) * SPAN));
     const cc = this.cloudMat.uniforms.uCloudCol.value as T.Color;
     cc.setRGB(0.035, 0.045, 0.08).lerp(col.setRGB(1.25, 1.25, 1.28), dayF).lerp(col.setRGB(1.1, 0.6, 0.4), U.uSunset.value * 0.55).multiplyScalar(1 - rain * 0.6);
-    this.clouds.visible = this.settings.clouds && under < 0.5;
+    this.clouds.visible = this.settings.clouds && under < 1.5;
     if(dimension!=='overworld'){
       this.dayLight=.5;this.sun.visible=this.moon.visible=this.clouds.visible=false;
       U.uSunCol.value.setRGB(0,0,0);U.uSunset.value=0;U.uStars.value=dimension==='end'?.6:0;
@@ -363,13 +363,15 @@ export class Renderer {
     this.sky.position.copy(cam.position);
     const shadows = s.shaders && s.shadows > 0 && U.uSunCol.value.g > 0.004;
     if (shadows) {
-      // Stable shadow frustum: follow the camera in whole shadow texels.
+      // Snap all light-space axes: sub-texel camera motion must not change
+      // either the raster grid or its depth comparisons (including view bob).
       const sc = this.shadowCam, dir = U.uLightDir.value, size = 56, texel = (size * 2) / s.shadows;
       sc.position.copy(dir).multiplyScalar(200); sc.up.set(0, 1, 0); if (Math.abs(dir.y) > 0.99) sc.up.set(0, 0, 1);
       sc.lookAt(0, 0, 0); sc.updateMatrixWorld();
       const rot = this.rotM.extractRotation(sc.matrixWorld), inv = this.rotI.copy(rot).transpose();
       const ls = tmp2.copy(cam.position).applyMatrix4(inv);
       ls.x = Math.round(ls.x / texel) * texel; ls.y = Math.round(ls.y / texel) * texel;
+      ls.z = Math.round(ls.z / texel) * texel;
       sc.position.copy(ls.applyMatrix4(rot)).addScaledVector(dir, 200);
       sc.updateMatrixWorld(); sc.matrixWorldInverse.copy(sc.matrixWorld).invert();
       U.uShadowMat.value.multiplyMatrices(sc.projectionMatrix, sc.matrixWorldInverse);

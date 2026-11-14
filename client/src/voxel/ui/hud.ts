@@ -21,6 +21,7 @@ export class Hud {
     this.el.innerHTML = `<div class="cross"></div><div class="cool"><i></i></div>
       <pre class="dbg"></pre><pre class="dbg right"></pre>
       <div class="action"></div><div class="iname"></div>
+      <div class="xpbar"><i></i></div><span class="xplvl"></span>
       <div class="stats"><canvas class="armor" width="81" height="9"></canvas><canvas class="hearts" width="81" height="11"></canvas><canvas class="food" width="81" height="11"></canvas><canvas class="air" width="81" height="9"></canvas></div>
       <div class="hotbar"><div class="offhand hslot slot-item"></div><div class="sel"></div>${Array.from({ length: 9 }, () => '<div class="hslot slot-item"></div>').join('')}</div>`;
     parent.append(this.el);
@@ -61,6 +62,16 @@ export class Hud {
       const full = Math.ceil(((air - 2) * 10) / 300), pop = Math.ceil((air * 10) / 300) - full;
       for (let i = 0; i < full + pop; i++) a.drawImage(i < full ? S.bubble : S.bubble_pop, 72 - i * 8, 0);
     }
+  }
+  private xpKey = '';
+  /** Experience bar and green level number (hidden in Creative, like the hunger bar). */
+  xp(level: number, progress: number, creative: boolean): void {
+    const key = creative ? 'c' : `${level}|${Math.floor(progress * 180)}`;
+    if (key === this.xpKey) return;
+    this.xpKey = key;
+    const bar = this.el.querySelector<HTMLElement>('.xpbar')!, lvl = this.el.querySelector<HTMLElement>('.xplvl')!;
+    bar.hidden = creative; lvl.textContent = creative || level <= 0 ? '' : String(level);
+    (bar.firstElementChild as HTMLElement).style.width = `calc(var(--u) * ${Math.floor(Math.max(0, Math.min(1, progress)) * 180)})`;
   }
   itemName(name: string): void { this.nameEl.textContent = name; this.nameEl.style.opacity = '1'; this.nameTimer = 2.2; }
   actionbar(text: string, seconds = 3): void { this.action.textContent = text; this.action.style.opacity = '1'; this.actionTimer = seconds; }

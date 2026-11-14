@@ -13,7 +13,7 @@ export const U = {
   uSunCol: { value: new T.Color(1, 1, 1) }, uAmbient: { value: new T.Color(0.5, 0.6, 0.8) },
   uZenith: { value: new T.Color() }, uHorizon: { value: new T.Color() }, uSunsetCol: { value: new T.Color(1, 0.45, 0.15) }, uSunset: { value: 0 },
   uFog: { value: new T.Vector4(80, 120, 0.0012, 0) },
-  uUnderCol: { value: new T.Color(0.05, 0.2, 0.5) }, uUnder: { value: 0 },
+  uUnderCol: { value: new T.Color(0.05, 0.2, 0.5) }, uUnder: { value: 0 }, uWaterSurface: { value: 0 },
   uCamPos: { value: new T.Vector3() }, uHeld: { value: 0 }, uFlicker: { value: 1 }, uRain: { value: 0 }, uStars: { value: 0 },
   uShadowMap: { value: null as T.Texture | null }, uShadowMat: { value: new T.Matrix4() }, uShadowOn: { value: 0 }, uShadowTexel: { value: 1 / 2048 },
   uTex: { value: null as T.Texture | null }, uGamma: { value: 1 },
@@ -37,7 +37,7 @@ vec3 skyColor(vec3 d) {
 const LIGHT = /* glsl */ `
 uniform vec3 uLightDir, uAmbient, uUnderCol, uCamPos;
 uniform vec4 uFog;
-uniform float uUnder, uHeld, uFlicker, uTime, uShadowOn, uShadowTexel;
+uniform float uWaterSurface, uUnder, uHeld, uFlicker, uTime, uShadowOn, uShadowTexel;
 uniform highp sampler2DShadow uShadowMap;
 uniform mat4 uShadowMat;
 float curve(float x) { return x / (4.0 - 3.0 * x); }
@@ -46,14 +46,15 @@ float shadowAt(vec3 wp, vec3 n, float skyOcc) {
   vec4 sc = uShadowMat * vec4(wp + n * 0.07 + uLightDir * 0.03, 1.0);
   vec3 p = sc.xyz * 0.5 + 0.5;
   float edge = max(abs(sc.x), abs(sc.y));
-  if (edge >= 1.0 || p.z >= 1.0) return skyOcc;
-  float s = 0.0, t = uShadowTexel * 1.2;
-  s += texture(uShadowMap, vec3(p.xy + vec2(-t, -t * 0.4), p.z));
-  s += texture(uShadowMap, vec3(p.xy + vec2(t * 0.4, -t), p.z));
-  s += texture(uShadowMap, vec3(p.xy + vec2(t, t * 0.4), p.z));
-  s += texture(uShadowMap, vec3(p.xy + vec2(-t * 0.4, t), p.z));
-  s += texture(uShadowMap, vec3(p.xy, p.z));
-  return mix(s * 0.2, skyOcc, smoothstep(0.82, 1.0, edge));
+  if (edge >= 1.0 || p.z <= 0.0 || p.z >= 1.0) return skyOcc;
+  // Symmetric tent PCF. Bilinear comparison samples overlap, so a moving
+  // edge fades across texels instead of individual taps switching abruptly.
+  float s = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    float weight = float((x == 0 ? 2 : 1) * (y == 0 ? 2 : 1));
+    s += texture(uShadowMap, vec3(p.xy + vec2(float(x), float(y)) * uShadowTexel, p.z)) * weight;
+  }
+  return mix(s / 16.0, skyOcc, smoothstep(0.82, 1.0, edge));
 }
 /** albedo (linear) → lit colour. light = (sky, block) in 0..1; shade = classic per-face factor. */
 vec3 lit(vec3 albedo, vec2 light, float ao, float shade, vec3 n, float ndl, vec3 wp) {
@@ -71,7 +72,11 @@ vec3 lit(vec3 albedo, vec2 light, float ao, float shade, vec3 n, float ndl, vec3
 }
 vec3 applyFog(vec3 col, vec3 wp) {
   vec3 v = wp - uCamPos; float d = length(v);
-  if (uUnder > 0.5) return mix(col, uUnderCol, 1.0 - exp(-d * (uUnder > 1.5 ? 1.6 : 0.075)));
+  if (uUnder > 0.5) {
+    // Only the part of the view ray below the surface absorbs light.
+    float wet = v.y > 0.0 ? d * clamp((uWaterSurface - uCamPos.y) / v.y, 0.0, 1.0) : d;
+    return mix(col, uUnderCol, 1.0 - exp(-(uUnder > 1.5 ? d * 1.6 : wet * 0.055)));
+  }
   float f = smoothstep(uFog.x, uFog.y, length(v.xz) + max(0.0, -v.y) * 0.0) ;
   f = max(f, 1.0 - exp(-d * uFog.z));
   return mix(col, skyColor(v / max(d, 1e-4)), f);
@@ -115,7 +120,7 @@ void main() {
 
 export const TERRAIN_FRAG = /* glsl */ `
 uniform highp sampler2DArray uTex;
-uniform float uFrame, uOpacity; uniform vec4 uFlash;
+uniform float uFrame, uOpacity, uGlint; uniform vec4 uFlash;
 varying vec3 vTex; varying vec4 vLight; varying vec3 vTint; varying vec3 vWorld;
 flat varying int vKind; flat varying int vFlags; flat varying int vFace;
 ${SKY}
@@ -157,7 +162,7 @@ void main() {
     float sh = shadowAt(vWorld, vec3(0, 1, 0), skyOcc);
     refl += uSunCol * pow(max(dot(R, uLightDir), 0.0), 380.0) * 26.0 * sh;
     if (gl_FrontFacing) { col = mix(body, refl, fres); alpha = mix(mix(0.8, 0.97, depth), 1.0, fres); }
-    else { col = body * 1.3; alpha = 0.45; }
+    else { col = body * 1.3; alpha = 0.12 + fres * 0.2; }
   } else {
     col = lit(albedo, vLight.xy, vLight.z, shade, n, ndl, vWorld);
     if (vKind == 4) col = albedo * 2.6;
@@ -174,6 +179,12 @@ void main() {
 #endif
   }
   col = mix(col, uFlash.rgb, uFlash.a);
+  if (uGlint > 0.0) {
+    // Enchantment glint: two purple bands scrolling at different angles and speeds.
+    float g1 = fract((vTex.x + vTex.y) * 0.5 + uTime * 0.16), g2 = fract((vTex.x * 0.8 - vTex.y) * 0.45 - uTime * 0.1);
+    float s = smoothstep(0.0, 0.07, g1) * smoothstep(0.17, 0.07, g1) + 0.6 * smoothstep(0.0, 0.05, g2) * smoothstep(0.12, 0.05, g2);
+    col += vec3(0.34, 0.14, 0.7) * (0.12 + s) * uGlint * (0.45 + 0.3 * max(vLight.x, vLight.y));
+  }
   col = applyFog(col, vWorld);
 #ifdef TRANSLUCENT
   gl_FragColor = vec4(col, alpha * uOpacity);
@@ -222,6 +233,7 @@ void main() {
   float shade = 0.62 + 0.38 * (n.y * 0.5 + 0.5) + abs(n.z) * 0.08;
   vec3 col = lit(tex.rgb, uLightOv, 1.0, clamp(shade, 0.0, 1.0), n, max(dot(n, uLightDir), 0.0), vWorld);
   if(uEyes > 0.5 && tex.r > 0.5 && tex.g < 0.4 && tex.b < 0.4) col = max(col, tex.rgb * 0.85);
+  if(uEyes > 1.5 && tex.r < 0.6 && tex.g > 0.85 && tex.b > 0.85) col = max(col, tex.rgb * 0.9);
   col = mix(col, uFlash.rgb, uFlash.a);
   if (uNoFog < 0.5) col = applyFog(col, vWorld);
   gl_FragColor = vec4(col, 0.0);
@@ -256,7 +268,7 @@ export const SKY_VERT = /* glsl */ `
 varying vec3 vDir;
 void main() { vDir = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p.xyww; }`;
 export const SKY_FRAG = /* glsl */ `
-uniform float uStars, uTime; uniform mat3 uStarRot; uniform float uUnder; uniform vec3 uUnderCol;
+uniform float uStars, uTime; uniform mat3 uStarRot; uniform float uUnder, uWaterSurface; uniform vec3 uUnderCol, uCamPos;
 varying vec3 vDir;
 ${SKY}
 float hash3(vec3 p) { p = fract(p * vec3(443.897, 441.423, 437.195)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }
@@ -270,7 +282,11 @@ void main() {
     float big = step(0.99988, hsh);
     c += vec3(0.85, 0.9, 1.0) * (star * 0.9 + big * 1.2) * uStars * smoothstep(-0.05, 0.25, d.y);
   }
-  if (uUnder > 0.5) c = uUnderCol;
+  if (uUnder > 1.5) c = uUnderCol;
+  else if (uUnder > 0.5) {
+    float wet = max(0.0, uWaterSurface - uCamPos.y) / max(d.y, 0.01);
+    c = mix(c, uUnderCol, 1.0 - exp(-wet * 0.055));
+  }
   gl_FragColor = vec4(c, 1.0);
 }`;
 

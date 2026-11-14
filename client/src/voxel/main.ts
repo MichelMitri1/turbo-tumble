@@ -5,6 +5,8 @@ import { Renderer, DEFAULTS, type Settings } from './render/renderer';
 import { U } from './render/shaders';
 import { Particles } from './render/particles';
 import { Hand } from './render/hand';
+import { TableBooks } from './render/table-books';
+import { enchantRandomly, enchantWithLevels, levelOf } from './enchant';
 import { tileCanvas, iconUrl } from './render/atlas';
 import { renderTiles, tileNames, L } from './textures';
 import { free } from './physics';
@@ -12,23 +14,42 @@ import { World, SEA, H } from './world';
 import { ChunkLoader } from './loader';
 import { Sim, FDX, FDZ } from './sim';
 import { Entities, ItemEntity, FallingBlock, Tnt, Mob, type MobKind, type EntityHost } from './entities';
+import { saveCreature, loadCreature } from './creatures';
+import { saveHanging, loadHanging, CampfireFood } from './decor';
+import { CAMPFIRE_COOK } from './items-animals';
+import { ThrownTrident, Lightning } from './weapons';
+import { crossbowChargeTicks } from './combat';
 import { Player, type Ctx, type Input } from './player';
 import { Sound } from './audio';
 import { Hud } from './ui/hud';
 import { Screens } from './ui/screens';
 import { Menus } from './ui/menus';
-import { B, defs, mk } from './blocks';
+import { B, defs, mk, isWaterlike } from './blocks';
 import { normalizeInventory } from './equipment';
 import { items, itemName } from './items';
 import { tickFurnace, type BlockEntity } from './inventory';
-import { listWorlds, loadWorld, saveWorld, deleteWorld, type DimensionSave, type WorldMeta, type SaveData } from './storage';
+import { listWorlds, loadWorld, saveWorld, deleteWorld, type DimensionSave, type WorldMeta, type SaveData, type SavedLocation } from './storage';
 import { fillLoot, LOOT_TABLES } from './loot';
 import { hashI, rng } from './noise';
 import { islandLanding } from './structures-dimensions';
 import { buildPortal } from './portals';
 import { SPAWNER_MOBS, STRUCTURE_MOBS, type Dim, COLD, DRY, BIOMES } from './gen';
+import { Online, type MpGame } from './net/mp';
+import { profile, remember } from './net/realms-api';
+import type { PlayerSave } from './net/protocol';
 
 const q = new URLSearchParams(location.search);
+/** Loot enchanting: books always carry a random enchantment; some structures enchant their gear. */
+function enchantLoot(table: string, s: NonNullable<import('./inventory').Slot>, r: () => number): NonNullable<import('./inventory').Slot> {
+  if (s.id === 'enchanted_book') return enchantRandomly(r, { id: 'book', n: 1 });
+  const gear = !!items[s.id]?.armor || !!items[s.id]?.tool || s.id === 'bow' || s.id === 'crossbow' || s.id === 'fishing_rod';
+  if (!gear) return s;
+  if (table === 'end_city' || table === 'end_ship') return enchantWithLevels(r, s, 20 + Math.floor(r() * 20), true);
+  if (table === 'bastion_other' || table === 'bastion_treasure') return enchantRandomly(r, s);
+  if (['ruined_portal', 'shipwreck_supply', 'underwater_ruin', 'woodland_mansion', 'ancient_city'].includes(table)) return enchantRandomly(r, s);
+  if (table === 'stronghold_corridor' || table === 'desert_pyramid' || table === 'jungle_temple' || table === 'simple_dungeon') return r() < 0.5 ? enchantWithLevels(r, s, 30, true) : s;
+  return s;
+}
 const root = document.querySelector<HTMLDivElement>('#game')!;
 
 if (q.has('atlas')) {
@@ -42,7 +63,7 @@ if (q.has('atlas')) {
 
 function boot(): void {
   const view = document.createElement('div'); root.append(view);
-  const r = new Renderer(view), particles = new Particles(r.scene), sound = new Sound(), loader = new ChunkLoader();
+  const r = new Renderer(view), particles = new Particles(r.scene), sound = new Sound(), loader = new ChunkLoader(), books = new TableBooks(r.scene);
   const sleepEl = document.createElement('div'); sleepEl.className = 'sleep'; root.append(sleepEl);
   const hud = new Hud(root);
   const css = document.documentElement.style;
@@ -63,29 +84,56 @@ function boot(): void {
   let world = new World('title-screen'), sim: Sim, ents: Entities, player: Player, hand: Hand | null = null;
   let meta: WorldMeta | null = null, state: 'title' | 'loading' | 'playing' = 'title';
   let ticks = 0, raining = false, rain = 0, weatherTimer = 12000, lightning = 0;
+  // Thunder runs on its own timer (as in Java); a storm needs it and rain together.
+  let thunder = false, thunderTimer = 12000 + Math.random() * 168000;
+  const thundering = (): boolean => world.dim === 'overworld' && raining && thunder && rain > 0.6;
   let pendingSave: SaveData | undefined, paused = false, hudHidden = false, debug = false, sleeping = 0, deathMsg = '';
   let dimensions: Partial<Record<Dim,DimensionSave>> = {}, initialized = new Set<string>();
   let portalLinks: NonNullable<SaveData['portalLinks']> = {}, portalTicks=0, portalCooldown=0, traveling=false;
   let generation=2,dragon={hp:200,defeated:false};
   let announcedVictory=false;
+  /** Realms: the live connection while playing in one. */
+  let mp: Online | null = null;
   const spawnerTimers=new Map<string,number>();
   const blockEntities = new Map<string, BlockEntity>();
   const input: Input = { keys: new Set(), left: false, right: false, leftHit: false, rightHit: false };
   const dayTime = (): number => ((ticks % 24000) + 24000) % 24000;
+  const rainAt = (x: number, y: number, z: number): boolean => world.dim === 'overworld' && raining && !DRY.has(world.gen.column(Math.floor(x), Math.floor(z)).biome) && !COLD.has(world.gen.column(Math.floor(x), Math.floor(z)).biome) && y <= 100;
   const isNight = (): boolean => { if(world.dim!=='overworld')return true; const t = dayTime(); return t > 12540 && t < 23460; };
 
   const screens = new Screens(root, {
     get inv() { return player.inv; }, get creative() { return player.creative; },
     drop: (s) => { const [x, y, z] = player.eyePos(), [dx, dy, dz] = player.look(); ents.drop(s, x, y - 0.3, z, dx * 0.3, dy * 0.3 + 0.1, dz * 0.3, 40); },
     sound: (n) => sound.play(n), onOpen: () => releaseMouse(),
-    onClose: () => { if (state === 'playing' && !paused && player.alive) lock(); }, changed: () => hud.hotbar(player.inv, player.selected),
+    xp: () => ({ level: player.xpLevel, seed: player.enchantSeed }),
+    spendLevels: (n, table) => {
+      if (!player.creative) player.spendLevels(n);
+      if (table) { player.enchantSeed = Math.floor(Math.random() * 2147483647); sound.play('enchant'); }
+    },
+    awardXp: (n) => { const b = player.body; ents.xp(b.x, b.y + 0.5, b.z, n); },
+    anvilUsed: () => {
+      const at = player.anvilAt; if (!at) return;
+      const [x, y, z] = at, v = world.get(x, y, z), stages = [B.anvil, B.chipped_anvil, B.damaged_anvil], i = stages.indexOf(v >> 4);
+      if (i < 0) return;
+      if (!player.creative && Math.random() < 0.12) {
+        if (i === 2) { world.set(x, y, z, 0); sound.play('anvil_break', x + 0.5, y + 0.5, z + 0.5); particles.blockBreak(x, y, z, v); screens.close(); return; }
+        world.set(x, y, z, mk(stages[i + 1], v & 15));
+      }
+      sound.play('anvil_use', x + 0.5, y + 0.5, z + 0.5);
+    },
+    onClose: () => { mp?.screenClosed(); if (state === 'playing' && !paused && player.alive) lock(); }, changed: () => hud.hotbar(player.inv, player.selected),
   });
   const menus = new Menus(root, {
     settings, applySettings, worlds: listWorlds, click: () => { sound.unlock(); sound.play('click'); },
     play: (m) => void loadWorld(m.id).then((d) => start(m, d)),
     create: (name, seed, mode) => start({ id: `w${Date.now().toString(36)}`, name, seed, mode, created: Date.now(), played: Date.now() }, undefined),
     remove: deleteWorld, resume: () => lock(),
-    quit: () => { void save(); state = 'title'; paused = false; hud.el.hidden = true; ents?.clear(); particles.clear(); r.setTarget(0, 0, 0, null, -1); r.fx.set(0, 0.5, 0, 0); setWorld(new World('title-screen')); menus.title(); },
+    joinRealm: (code) => joinRealm(code),
+    get hasLastDeath() { return !!player?.lastDeath; },
+    teleportToLastDeath: () => { if (player.lastDeath) teleportToPoint(player.lastDeath, 'Returned to your last death location'); },
+    teleportToSpawn: () => teleportToSpawn(),
+    get online() { return mp ? { code: mp.welcome.realm.id, lan: mp.lan } : null; },
+    quit: () => { void save(); if (mp) { const m = mp; mp = null; void m.leave(); } state = 'title'; paused = false; hud.el.hidden = true; ents?.clear(); books.clear(); particles.clear(); r.setTarget(0, 0, 0, null, -1); r.fx.set(0, 0.5, 0, 0); setWorld(new World('title-screen')); menus.title(); },
     respawn: () => { const [x, y, z] = respawnPoint(); player.respawn(x, y, z); lock(); },
   });
 
@@ -94,9 +142,16 @@ function boot(): void {
 
   const ctx: Ctx = {
     get world() { return world; }, get sim() { return sim; }, get ents() { return ents; }, particles, sound, hud, screens, blockEntities, isNight,
-    sleep: () => { sleeping = 1; sleepEl.style.opacity = '1'; },
+    sleep: () => { sleeping = 1; sleepEl.style.opacity = '1'; mp?.sleep(true); },
+    get netUse() { return mp ? (m: Mob, slot: number) => mp!.netUse(m, slot) : undefined; },
+    get netOpen() { return mp ? (keys: string[], open: () => void) => mp!.netOpen(keys, open) : undefined; },
+    rainAt: (x, y, z) => rainAt(x, y, z),
     died: (cause) => {
-      deathMsg = ({ fall: 'You fell from a high place', drown: 'You drowned', lava: 'You tried to swim in lava', zombie: 'You were slain by Zombie', explosion: 'You blew up', cactus: 'You were pricked to death', skeleton:'You were shot by a Skeleton',spider:'You were slain by Spider', starve: 'You starved to death', suffocate: 'You suffocated in a wall', void: 'You fell out of the world' } as Record<string, string>)[cause] ?? 'You died';
+      const b = player.body; player.lastDeath = { dim: world.dim, pos: [b.x, b.y, b.z] };
+      const slain: Record<string, string> = { zombie: 'Zombie', spider: 'Spider', cave_spider: 'Cave Spider', enderman: 'Enderman', piglin: 'Piglin', zombified_piglin: 'Zombified Piglin', wither_skeleton: 'Wither Skeleton', vindicator: 'Vindicator', silverfish: 'Silverfish', magma_cube: 'Magma Cube', creeper: 'Creeper', drowned: 'Drowned' };
+      deathMsg = ({ fall: 'You fell from a high place', drown: 'You drowned', lava: 'You tried to swim in lava', explosion: 'You blew up', anvil: 'You were squashed by a falling anvil', cactus: 'You were pricked to death', skeleton:'You were shot by a Skeleton', blaze: 'You were fireballed by Blaze', dragon: 'You were slain by Ender Dragon', pearl: 'You hit the ground too hard', fire: 'You burned to death', magma: 'You discovered the floor was lava', starve: 'You starved to death', suffocate: 'You suffocated in a wall', void: 'You fell out of the world', lightning: 'You were struck by lightning', trident: 'You were impaled by Drowned' } as Record<string, string>)[cause] ?? (slain[cause] ? `You were slain by ${slain[cause]}` : 'You died');
+      const by = /^(player|arrow):(.+)$/.exec(cause); if (by) deathMsg = by[1] === 'arrow' ? `You were shot by ${by[2]}` : `You were slain by ${by[2]}`;
+      mp?.died(deathMsg);
       paused = true; screens.close(); if (document.pointerLockElement) document.exitPointerLock(); menus.death(deathMsg);
     },
   };
@@ -115,48 +170,96 @@ function boot(): void {
     return [sx + 0.5, topSolid(sx, sz), sz + 0.5];
   }
 
+  /** Menu travel keeps inventory, health and XP; unlike respawning it only moves the player. */
+  function teleportToPoint(point: SavedLocation, message: string): void {
+    if (state !== 'playing' || !player.alive) return;
+    const origin = { dim: world.dim, pos: [player.body.x, player.body.y, player.body.z] as [number, number, number] };
+    player.dismount();
+    if (player.fishing) { player.fishing.dead = true; player.fishing.obj.visible = false; player.fishing = null; }
+    if (point.dim !== world.dim) switchDimension(point.dim);
+    const [x, y, z] = point.pos, b = player.body;
+    world.ensure(Math.floor(x) >> 4, Math.floor(z) >> 4, 1);
+    // Keep the exact destination when clear; step just above/aside if blocks were placed there.
+    let landing: [number, number, number] | null = null;
+    for (const dy of [0, 1, 2, 3]) {
+      for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (free(world, b, x + dx - b.x, y + dy - b.y, z + dz - b.z, 1.8)) { landing = [x + dx, y + dy, z + dz]; break; }
+      }
+      if (landing) break;
+    }
+    if (!landing) {
+      if (world.dim !== origin.dim) switchDimension(origin.dim);
+      b.set(...origin.pos); hud.actionbar('That destination is obstructed', 4); menus.pause(); return;
+    }
+    b.set(...landing); b.vx = b.vy = b.vz = b.fallDist = 0; b.h = 1.8;
+    b.onGround = b.collidedH = b.inWater = b.inLava = b.onLadder = false;
+    player.sprinting = player.swimming = player.sneaking = false;
+    player.swim = player.pSwim = player.bob = player.pBob = 0; player.eye = player.pEye = 1.62;
+    player.resetMining(); player.blocking = false; player.blockTicks = player.bowCharge = player.eat = 0;
+    input.leftHit = input.rightHit = false; portalTicks = 0; portalCooldown = 100;
+    lock(); hud.actionbar(message, 4); void save();
+  }
+  function teleportToSpawn(): void {
+    if (state !== 'playing' || !player.alive) return;
+    const spawn = player.spawn ?? player.lastSpawn;
+    if (spawn) teleportToPoint({ dim: 'overworld', pos: [spawn[0], Math.floor(spawn[1]) + 1, spawn[2]] }, 'Teleported to your set spawn point');
+    else {
+      if (world.dim !== 'overworld') switchDimension('overworld');
+      const [x, z] = world.gen.findSpawn(); world.ensure(x >> 4, z >> 4, 1);
+      teleportToPoint({ dim: 'overworld', pos: [x + 0.5, topSolid(x, z), z + 0.5] }, 'Teleported to world spawn (no set spawn point)');
+    }
+  }
+
   function snapshotDimension(): void {
-    dimensions[world.dim]={edits:world.exportEdits(),blockEntities:[...blockEntities],initialized:[...initialized],drops:ents.list.filter((e):e is ItemEntity=>e instanceof ItemEntity&&!e.dead).map(e=>({stack:{...e.stack},pos:[e.body.x,e.body.y,e.body.z],velocity:[e.body.vx,e.body.vy,e.body.vz],age:e.age,delay:e.pickupDelay})),mobs:ents.mobs.filter(m=>!m.dead&&m.hp>0&&m.kind!=='ender_dragon').map(m=>({kind:m.kind,pos:[m.body.x,m.body.y,m.body.z],hp:m.hp}))};
+    dimensions[world.dim]={edits:world.exportEdits(),blockEntities:[...blockEntities],initialized:[...initialized],drops:[...ents.list.filter((e):e is ItemEntity=>e instanceof ItemEntity&&!e.dead).map(e=>({stack:{...e.stack},pos:[e.body.x,e.body.y,e.body.z],velocity:[e.body.vx,e.body.vy,e.body.vz],age:e.age,delay:e.pickupDelay})),
+      // A thrown trident is kept as an item lying where it was.
+      ...ents.list.filter((e):e is ThrownTrident=>e instanceof ThrownTrident&&!e.dead&&e.fromPlayer&&!e.creative).map(e=>({stack:{...e.stack},pos:[e.body.x,Math.max(e.body.y,1),e.body.z],velocity:[0,0,0],age:0,delay:0}))],mobs:ents.mobs.filter(m=>!m.dead&&m.hp>0&&m.kind!=='ender_dragon').map(m=>{const x=saveCreature(m);return {kind:m.kind,pos:[m.body.x,m.body.y,m.body.z],hp:m.hp,...(m.held?{held:m.held}:{}),...(Object.keys(x).length?{x}:{})};}),decor:saveHanging(ents)};
   }
   function installRuntime(): void {
-    const host: EntityHost = { get world() { return world; }, get sim() { return sim; }, r, particles, sound, get player() { return player; }, get dragon(){return dragon;}, gateway:useGateway, isNight,shoot:(...args)=>ents.shoot(...args) };
+    const host: EntityHost = { rainAt, time: () => ticks, ...(mp ? { net: mp.net, focusFor: (e) => mp?.focusFor(e) } : {}), mobs: () => ents.mobs, all: () => ents.list, xp: (x, y, z, n) => ents.xp(x, y, z, n), get world() { return world; }, get sim() { return sim; }, r, particles, sound, get player() { return mp?.focus ?? player; }, get dragon(){return dragon;}, gateway:useGateway, isNight,shoot:(...args)=>ents.shoot(...args),
+      thundering, flash: () => { lightning = 1; },
+      strike: (x, y, z) => { ents.add(new Lightning(ents, x, y, z)); },
+      spawn: (m) => { ents.add(m); },
+      throwTrident: (_m, x, y, z, vx, vy, vz) => { ents.add(new ThrownTrident(ents, { id: 'trident', n: 1 }, x, y, z, vx, vy, vz, false)); } };
     sim = new Sim(world, {
       drop: (x, y, z, s) => ents.dropAt(x, y, z, s),
       falling: (x, y, z, v) => { ents.add(new FallingBlock(host, v, x, y, z)); },
       sound: (n, x, y, z, vol, pitch) => sound.play(n, x, y, z, vol, pitch),
       particles: (kind, x, y, z, v) => { if (kind === 'explosion') particles.explosion(x, y, z, v ?? 3); else particles.smoke(x, y, z, 6, 0.8, 0.6); },
       primeTnt: (x, y, z, fuse) => { ents.add(new Tnt(host, x, y, z, fuse)); },
-      blast: (x, y, z, power) => {
-        ents.blast(x, y, z, power);
-        const b = player.body, d = Math.hypot(b.x - x, b.y + 0.9 - y, b.z - z), R = power * 2;
-        if (d < R) { const f = 1 - d / R; player.hurt(Math.floor((f * f + f) * 3.5 * power + 1), x, z, 'explosion'); b.vx += ((b.x - x) / (d || 1)) * f; b.vy += f * 0.6; b.vz += ((b.z - z) / (d || 1)) * f; r.fx.z = Math.max(r.fx.z, f); }
-      },
+      blast: (x, y, z, power) => { ents.blast(x, y, z, power); blastPlayer(x, y, z, power); mp?.fx({ k: 'boom', x, y, z, p: power }); },
       removed: (x, y, z, old) => {
-        if(old>>4===B.end_crystal_block){sim.explode(x+.5,y+.5,z+.5,6);}
+        // Another player's edit: they handle the explosion and the spilled contents.
+        const remote = world.remote;
+        if(old>>4===B.end_crystal_block&&!remote){sim.explode(x+.5,y+.5,z+.5,6);}
         const key = `${x},${y},${z}`, be = blockEntities.get(key);
-        if (be && old >> 4 !== world.id(x, y, z)) { for (const s of be.slots) if (s) ents.dropAt(x, y, z, s); blockEntities.delete(key); }
+        if (be && old >> 4 !== world.id(x, y, z)) { if (!remote) for (const s of be.slots) if (s) ents.dropAt(x, y, z, s); blockEntities.delete(key); }
+        for (const e of ents.list) e.onBlockChange?.(host, x, y, z);
       },
     });
     ents = new Entities(host);
     spawnerTimers.clear();
-    for(const m of dimensions[world.dim]?.mobs??[]){const mob=new Mob(host,m.kind as MobKind,m.pos[0],m.pos[1],m.pos[2]);mob.hp=m.hp;ents.add(mob);}
-    for(const e of dimensions[world.dim]?.drops??[]){const drop=ents.drop(e.stack,e.pos[0],e.pos[1],e.pos[2],e.velocity[0],e.velocity[1],e.velocity[2],e.delay);drop.age=e.age;}
+    if (!mp) for(const m of dimensions[world.dim]?.mobs??[]){const mob=new Mob(host,m.kind as MobKind,m.pos[0],m.pos[1],m.pos[2]);loadCreature(mob,host,m.x);mob.hp=m.hp;if(m.kind==='drowned')mob.hold(host,m.held??null);ents.add(mob);}
+    loadHanging(ents, dimensions[world.dim]?.decor);
+    for (const [key, be] of blockEntities) if (be.type === 'campfire' && be.slots.some((s) => s)) { const [x, y, z] = key.split(',').map(Number); ents.add(new CampfireFood(host, x, y, z, () => { const b = blockEntities.get(key); return b?.type === 'campfire' ? b : undefined; })); }
+    if (!mp) for(const e of dimensions[world.dim]?.drops??[]){const drop=ents.drop(e.stack,e.pos[0],e.pos[1],e.pos[2],e.velocity[0],e.velocity[1],e.velocity[2],e.delay);drop.age=e.age;}
     world.onProvide=(chunk)=>{
       for(let j=0;j<chunk.loot.length;j+=2){const i=chunk.loot[j],x=chunk.cx*16+(i&15),y=i>>8,z=chunk.cz*16+((i>>4)&15),key=`${x},${y},${z}`;
         if(initialized.has(key))continue;initialized.add(key);
-        if(chunk.blocks[i]>>4===B.chest&&!blockEntities.has(key))blockEntities.set(key,{type:'chest',slots:fillLoot(LOOT_TABLES[chunk.loot[j+1]],rng(hashI(x,y,z,world.seed)),id=>!!items[id])});
+        if(chunk.blocks[i]>>4===B.chest&&!blockEntities.has(key)){const table=LOOT_TABLES[chunk.loot[j+1]],r=rng(hashI(x,y,z,world.seed));blockEntities.set(key,{type:'chest',slots:fillLoot(table,r,id=>!!items[id]).map(s=>s&&enchantLoot(table,s,r))});mp?.baseline(key);}
       }
-      for(let j=0;j<chunk.marks.length;j+=2){const i=chunk.marks[j],x=chunk.cx*16+(i&15),y=i>>8,z=chunk.cz*16+((i>>4)&15),key=`mob:${x},${y},${z}`;if(initialized.has(key))continue;initialized.add(key);ents.add(new Mob(host,STRUCTURE_MOBS[chunk.marks[j+1]],x+.5,y,z+.5));}
+      for(let j=0;j<chunk.marks.length;j+=2){const i=chunk.marks[j],x=chunk.cx*16+(i&15),y=i>>8,z=chunk.cz*16+((i>>4)&15),key=`mob:${x},${y},${z}`;if(mp&&!mp.authority)continue;if(initialized.has(key))continue;initialized.add(key);ents.add(new Mob(host,STRUCTURE_MOBS[chunk.marks[j+1]],x+.5,y,z+.5));}
     };
   }
   function tickProgression():void{
     const p=player.body;
-    if(world.dim==='end'&&!dragon.defeated&&Math.hypot(p.x,p.z)<220&&!ents.mobs.some(m=>m.kind==='ender_dragon')){const boss=new Mob(ents.h,'ender_dragon',0,86,0);boss.hp=dragon.hp;if(boss.hp<=0)boss.deathTime=1;ents.add(boss);}
+    const runs=!mp||mp.authority;
+    if(runs&&world.dim==='end'&&!dragon.defeated&&Math.hypot(p.x,p.z)<220&&!ents.mobs.some(m=>m.kind==='ender_dragon')){const boss=new Mob(ents.h,'ender_dragon',0,86,0);boss.hp=dragon.hp;if(boss.hp<=0)boss.deathTime=1;ents.add(boss);}
     if(dragon.defeated&&!announcedVictory){announcedVictory=true;hud.actionbar('The dragon has fallen! The return portal and outer-island gateway are open.',12);void save();}
     hud.boss(world.dim==='end'&&!dragon.defeated?'Ender Dragon':null,dragon.hp/200);
     const x=Math.floor(p.x),y=Math.floor(p.y),z=Math.floor(p.z);
     if(world.id(x,y,z)===B.stone_pressure_plate){for(let dx=-3;dx<=3;dx++)for(let dz=-3;dz<=3;dz++)for(let dy=-3;dy<=0;dy++)if(world.id(x+dx,y+dy,z+dz)===B.tnt){world.set(x+dx,y+dy,z+dz,0);sim.hooks.primeTnt(x+dx,y+dy,z+dz,10);}}
-    if(ticks%20!==0)return;
+    if(ticks%20!==0||!runs)return;
     for(const c of world.chunks.values()){
       if(!c.lit||Math.abs(c.cx*16+8-p.x)>32||Math.abs(c.cz*16+8-p.z)>32)continue;
       for(let j=0;j<c.spawners.length;j+=2){const i=c.spawners[j],x=c.cx*16+(i&15),y=i>>8,z=c.cz*16+((i>>4)&15);if(world.id(x,y,z)!==B.spawner||Math.hypot(x-p.x,y-p.y,z-p.z)>16)continue;
@@ -170,16 +273,19 @@ function boot(): void {
 
   }
   function switchDimension(dim:Dim): void {
-    snapshotDimension();ents.clear();particles.clear();screens.close();
+    player.dismount();
+    mp?.leavingDim();
+    snapshotDimension();ents.clear();particles.clear();books.clear();screens.close();
+    if(mp)dimensions[dim]=mp.dimSave(dim,dimensions[dim]?.initialized);
     const w=new World(meta!.seed,dim,generation),saved=dimensions[dim];
     blockEntities.clear();initialized=new Set(saved?.initialized??[]);
     if(saved){w.importEdits(saved.edits);for(const [k,be]of saved.blockEntities)blockEntities.set(k,be);}
-    setWorld(w);installRuntime();portalTicks=0;portalCooldown=100;player.resetMining();player.blocking=false;player.bowCharge=0;
+    setWorld(w);installRuntime();mp?.hookWorld();portalTicks=0;portalCooldown=100;player.resetMining();player.blocking=false;player.bowCharge=0;
   }
   function useGateway():void{
     if(world.dim!=='end'||!dragon.defeated)return;
     const b=player.body,outer=Math.hypot(b.x,b.z)>500;
-    const [tx,ty,tz]=outer?[96.5,75,2.5]:islandLanding(world.gen,1200,0),x=Math.floor(tx),y=Math.floor(ty),z=Math.floor(tz);
+    const [tx,ty,tz]=outer?[96.5,75,4.5]:islandLanding(world.gen,1200,0),x=Math.floor(tx),y=Math.floor(ty),z=Math.floor(tz);
     world.ensure(x>>4,z>>4,0);
     for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++)for(let dy=-1;dy<=3;dy++)world.set(x+dx,y+dy,z+dz,dy===-1?mk(B.end_stone):0);
     if(!outer){world.set(x+2,y+1,z,mk(B.end_gateway));world.set(x+2,y,z,mk(B.bedrock));world.set(x+2,y+2,z,mk(B.bedrock));}
@@ -193,7 +299,7 @@ function boot(): void {
     let x=linked?.pos[0]??Math.floor(b.x*(dim==='nether'?1/8:from==='nether'?8:1)),z=linked?.pos[2]??Math.floor(b.z*(dim==='nether'?1/8:from==='nether'?8:1)),y=linked?.pos[1]??Math.max(34,Math.min(110,world.gen.column(x,z).h+1));
     if(dim==='end'){x=100;z=0;y=49;}
     if(from==='end'&&dim==='overworld'){const p=respawnPoint();[x,y,z]=p;}
-    world.ensure(Math.floor(x)>>4,Math.floor(z)>>4,0);
+    world.ensure(Math.floor(x)>>4,Math.floor(z)>>4,dim==='end'||from==='end'?0:2);
     if(dim==='end'){
       for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++)for(let dy=-1;dy<=3;dy++)world.set(x+dx,y+dy,z+dz,dy===-1?mk(B.obsidian):0);
       player.yaw=Math.PI/2;
@@ -225,25 +331,70 @@ function boot(): void {
     player = new Player(ctx);
     player.creative = m.mode === 'creative';
     ticks = data?.ticks ?? 0; raining = data?.raining ?? false; rain = data?.rain ?? 0; weatherTimer = data?.weatherTimer ?? 12000 + Math.random() * 24000;
-    if (data) {
+    if (data?.player) {
       const p = data.player;
       player.body.set(p.pos[0], p.pos[1], p.pos[2]); player.yaw = p.yaw; player.pitch = p.pitch; player.health = p.health; player.hunger = p.hunger; player.saturation = p.saturation; player.air = p.air;
-      player.inv = normalizeInventory(p.inv); player.selected = p.selected; player.spawn = p.spawn as [number, number, number] | null; player.flying = p.flying;
+      player.inv = normalizeInventory(p.inv); player.selected = p.selected; player.xpLevel = p.xpLevel ?? 0; player.xpProgress = p.xpProgress ?? 0; player.xpTotal = p.xpTotal ?? 0; if (p.enchantSeed !== undefined) player.enchantSeed = p.enchantSeed; player.spawn = p.spawn as [number, number, number] | null; player.lastSpawn = (p.lastSpawn ?? p.spawn) as [number, number, number] | null; player.lastDeath = p.lastDeath ?? null; player.flying = p.flying;
     } else { const [sx, sz] = w.gen.findSpawn(); player.body.set(sx + 0.5, 200, sz + 0.5); }
     if (!hand) hand = new Hand(r);
     menus.loading('Building terrain', 0);
   }
+  /** Join a realm by code: connect, then build the world from what the server keeps. */
+  async function joinRealm(code: string): Promise<void> {
+    const me = profile();
+    menus.loading('Connecting to the realm', 0.1);
+    let net: Online;
+    try { net = await Online.connect(code, me); } catch (e) { menus.realms(String((e as Error)?.message ?? e).replace(/^Error:\s*/, '')); return; }
+    const w = net.welcome, you = w.you;
+    if (w.realm.owner !== me.pid) remember(w.realm.id);
+    mp = net;
+    const dims: Partial<Record<Dim, DimensionSave>> = {};
+    for (const d of ['overworld', 'nether', 'end'] as Dim[]) dims[d] = net.dimSave(d);
+    const data = {
+      generation: w.realm.generation, dimension: you?.dim ?? 'overworld', dimensions: dims, portalLinks: you?.portalLinks ?? {}, dragon: { ...w.dragon },
+      ticks: w.ticks, rain: w.raining ? 1 : 0, raining: w.raining, weatherTimer: 1e9, edits: [], blockEntities: [],
+      player: you ? { ...you, inv: you.inv as SaveData['player']['inv'], spawn: you.spawn as [number, number, number] | null } : undefined,
+    } as unknown as SaveData;
+    start({ id: `realm-${w.realm.id}`, name: w.realm.name, seed: w.realm.seed, mode: w.realm.mode, created: 0, played: Date.now() }, data);
+    thunder = w.thunder; thunderTimer = 1e9;
+    net.attach(game);
+  }
+  function blastPlayer(x: number, y: number, z: number, power: number): void {
+    const b = player.body, d = Math.hypot(b.x - x, b.y + 0.9 - y, b.z - z), R = power * 2;
+    if (d < R) { const f = 1 - d / R, kb = f * (1 - Math.min(1, 0.15 * player.armorLevel('blast_protection'))); player.hurt(Math.floor((f * f + f) * 3.5 * power + 1), x, z, 'explosion'); b.vx += ((b.x - x) / (d || 1)) * kb; b.vy += kb * 0.6; b.vz += ((b.z - z) / (d || 1)) * kb; r.fx.z = Math.max(r.fx.z, f); }
+  }
+  function playerSave(): PlayerSave {
+    const b = player.body;
+    return { dim: world.dim, pos: [b.x, b.y, b.z], yaw: player.yaw, pitch: player.pitch, health: player.health, hunger: player.hunger, saturation: player.saturation, air: player.air, inv: player.inv as PlayerSave['inv'], selected: player.selected, spawn: player.spawn, lastSpawn: player.lastSpawn, lastDeath: player.lastDeath, flying: player.flying, xpLevel: player.xpLevel, xpProgress: player.xpProgress, xpTotal: player.xpTotal, enchantSeed: player.enchantSeed, portalLinks };
+  }
+  const wake = (): void => { sleeping = 0; sleepEl.style.opacity = '0'; };
+  const game: MpGame = {
+    get world() { return world; }, get ents() { return ents; }, get sim() { return sim; }, get player() { return player; },
+    blockEntities, get initialized() { return initialized; }, get dragon() { return dragon; }, get sleeping() { return sleeping > 0; },
+    r, particles, sound, hud, screens, root,
+    clock: (t, rn, th) => { if (Math.abs(t - ticks) > 20) ticks = t; raining = rn; thunder = th; weatherTimer = thunderTimer = 1e9; },
+    morning: (t) => { ticks = t; raining = false; if (sleeping > 0) { wake(); player.health = Math.min(20, player.health + 2); hud.actionbar('Good morning'); } },
+    blastPlayer, playerSave,
+    closed: (reason) => {
+      if (!mp) return;
+      mp = null; state = 'title'; paused = false; hud.el.hidden = true; screens.close(); ents?.clear(); books.clear(); particles.clear();
+      if (document.pointerLockElement) document.exitPointerLock();
+      r.setTarget(0, 0, 0, null, -1); r.fx.set(0, 0.5, 0, 0); setWorld(new World('title-screen')); menus.realms(reason);
+    },
+    releaseMouse: () => releaseMouse(), lock: () => lock(),
+  };
   function captureSave(): SaveData {
     const b = player.body;
     snapshotDimension();
     const data: SaveData = {
       generation,dimension:world.dim,dimensions,portalLinks,dragon,
       ticks, rain, raining, weatherTimer, edits: world.exportEdits(), blockEntities: [...blockEntities],
-      player: { pos: [b.x, b.y, b.z], yaw: player.yaw, pitch: player.pitch, health: player.health, hunger: player.hunger, saturation: player.saturation, air: player.air, inv: player.inv, selected: player.selected, spawn: player.spawn, flying: player.flying },
+      player: { pos: [b.x, b.y, b.z], yaw: player.yaw, pitch: player.pitch, health: player.health, hunger: player.hunger, saturation: player.saturation, air: player.air, inv: player.inv, selected: player.selected, spawn: player.spawn, lastSpawn: player.lastSpawn, lastDeath: player.lastDeath, flying: player.flying, xpLevel: player.xpLevel, xpProgress: player.xpProgress, xpTotal: player.xpTotal, enchantSeed: player.enchantSeed },
     };
     return data;
   }
   async function save():Promise<void>{
+    if(mp){if(state==='playing')mp.savePlayer();return;}
     if(!meta||state!=='playing'||auto)return;
     const data=captureSave();meta.played=Date.now();
     if (!(await saveWorld(meta, data))) hud.actionbar('Could not save the world (storage full?)', 6);
@@ -311,10 +462,13 @@ function boot(): void {
     if (/^Digit[1-9]$/.test(e.code)) { select(Number(e.code.slice(5)) - 1); return; }
     if (e.code === 'KeyF' && active()) {player.swapHands();return;}
     if (e.code === 'KeyQ' && active()) { player.toss(e.ctrlKey); return; }
+    if (mp && (e.code === 'KeyT' || e.code === 'Slash' || e.code === 'Enter')) { e.preventDefault(); mp.openChat(e.code === 'Slash' ? '/' : ''); return; }
+    if (mp && e.code === 'Tab') { mp.showTab(true); return; }
     input.keys.add(e.code);
   });
   addEventListener('keyup', (e) => {
     input.keys.delete(e.code);
+    if (e.code === 'Tab') mp?.showTab(false);
     // Capture after Escape's default unlock action has finished, so closing a
     // container returns directly to gameplay instead of requiring another click.
     if (e.code === 'Escape' && closeScreenOnEscapeUp) {
@@ -330,8 +484,20 @@ function boot(): void {
     player.tick(input, active());
     sim.skyDarken = Math.round(11 * (1 - r.dayLight) + rain * 3);
     sim.tick(b.x, b.z);
-    ents.tick();tickProgression();
+    ents.tick();tickProgression();mp?.tick();
     for (const [key, be] of blockEntities) {
+      if (mp && !mp.ticksBe(key)) continue;
+      if (be.type === 'campfire') {
+        // Lit: each item cooks for 600 ticks, then pops out cooked. Unlit: progress slips back 2 per tick.
+        const [x, y, z] = key.split(',').map(Number), v = world.get(x, y, z);
+        if (v >> 4 !== B.campfire) continue;
+        be.slots.forEach((s, i) => {
+          if (!s) return;
+          if (!(v & 4)) { be.times[i] = Math.max(0, be.times[i] - 2); return; }
+          if (++be.times[i] >= 600) { const out = CAMPFIRE_COOK[s.id]; be.slots[i] = null; be.times[i] = 0; if (out) ents.drop({ id: out, n: 1 }, x + 0.5, y + 1, z + 0.5, 0, 0.2, 0); }
+        });
+        continue;
+      }
       if (be.type !== 'furnace') continue;
       const [x, y, z] = key.split(',').map(Number), v = world.get(x, y, z);
       if (v >> 4 !== B.furnace) continue;
@@ -339,13 +505,25 @@ function boot(): void {
       if (lit !== !!(v & 4)) world.set(x, y, z, mk(B.furnace, (v & 3) | (lit ? 4 : 0)));
     }
     screens.tick();
-    hand?.tick(player.alive ? player.heldId() : null, player.mineProgress > 0);
+    books.tick(world, b.x, b.y, b.z, particles);
+    hand?.tick(player.alive ? player.heldShown() : null, player.mineProgress > 0);
+    hand?.glint(!!player.held()?.e, !!player.inv[40]?.e);
     // Weather
-    if (--weatherTimer <= 0) { raining = !raining; weatherTimer = raining ? 6000 + Math.random() * 9000 : 14000 + Math.random() * 40000; }
+    if (!mp && --weatherTimer <= 0) { raining = !raining; weatherTimer = raining ? 6000 + Math.random() * 9000 : 14000 + Math.random() * 40000; }
     rain += ((raining ? 1 : 0) - rain) * 0.004;
-    if (rain > 0.8 && Math.random() < 0.0012) { lightning = 1; setTimeout(() => sound.play('thunder', undefined, undefined, undefined, 0.9), 300 + Math.random() * 1500); }
+    if (!mp && --thunderTimer <= 0) { thunder = !thunder; thunderTimer = thunder ? 3600 + Math.random() * 12000 : 12000 + Math.random() * 168000; }
+    // Thunderstorms: bolts strike the highest block at random spots around the player.
+    if (thundering() && (!mp || mp.authority) && Math.random() < 0.004) {
+      const a = Math.random() * Math.PI * 2, d = 8 + Math.random() * 88, x = Math.floor(b.x + Math.cos(a) * d), z = Math.floor(b.z + Math.sin(a) * d);
+      if (world.ready(x, z) && !DRY.has(world.gen.column(x, z).biome) && !COLD.has(world.gen.column(x, z).biome)) { let y = H - 2; while (y > 1 && world.get(x, y - 1, z) === 0) y--; ents.add(new Lightning(ents, x + 0.5, y, z + 0.5)); }
+    }
     // Sleeping: fade out, skip to morning, fade in.
-    if (sleeping > 0 && ++sleeping > 60) { ticks += 24000 - dayTime(); raining = false; weatherTimer = 14000 + Math.random() * 40000; sleeping = 0; sleepEl.style.opacity = '0'; player.health = Math.min(20, player.health + 2); hud.actionbar('Good morning'); }
+    // Realms: everyone in the Overworld has to sleep; the server calls the morning.
+    if (mp && sleeping > 0) {
+      if (sleeping < 61) sleeping++;
+      if (sleeping % 40 === 0 || sleeping === 61) hud.actionbar('Sleeping… everyone in the Overworld has to be in bed', 2);
+      if (player.hurtTime > 0 || !player.alive || input.keys.has('ShiftLeft') || input.keys.has('KeyW')) { wake(); mp.sleep(false); }
+    } else if (sleeping > 0 && ++sleeping > 60) { ticks += 24000 - dayTime(); raining = false; weatherTimer = 14000 + Math.random() * 40000; sleeping = 0; sleepEl.style.opacity = '0'; player.health = Math.min(20, player.health + 2); hud.actionbar('Good morning'); }
     // Ambient block effects near the player (torch flames, furnace embers, lava pops).
     for (let i = 0; i < 260; i++) {
       const x = Math.floor(b.x + (Math.random() - 0.5) * 28), y = Math.floor(b.y + (Math.random() - 0.5) * 20), z = Math.floor(b.z + (Math.random() - 0.5) * 28), v = world.get(x, y, z), id = v >> 4;
@@ -356,6 +534,11 @@ function boot(): void {
       } else if (id === B.furnace && v & 4) {
         const f = v & 3; particles.flame(x + 0.5 + FDX[f] * 0.52 + FDZ[f] * (Math.random() - 0.5) * 0.6, y + 0.15 + Math.random() * 0.25, z + 0.5 + FDZ[f] * 0.52 + FDX[f] * (Math.random() - 0.5) * 0.6);
         particles.smoke(x + 0.5 + FDX[f] * 0.52, y + 0.5, z + 0.5 + FDZ[f] * 0.52, 1, 0.15, 0.2, 0.12);
+      } else if (id === B.campfire && v & 4) {
+        // Smoke rises in a tall column (taller still over a hay bale: a signal fire); the logs crackle.
+        if (Math.random() < 0.5) particles.campfireSmoke(x + 0.5 + (Math.random() - 0.5) * 0.4, y + 0.5, z + 0.5 + (Math.random() - 0.5) * 0.4, world.id(x, y - 1, z) === B.hay_block);
+        if (Math.random() < 0.1) sound.play('campfire_crackle', x + 0.5, y + 0.5, z + 0.5, 0.6);
+        if (Math.random() < 0.3) particles.flame(x + 0.3 + Math.random() * 0.4, y + 0.4, z + 0.3 + Math.random() * 0.4);
       } else if (id === B.lava && world.get(x, y + 1, z) === 0 && Math.random() < 0.08) { particles.flame(x + Math.random(), y + 1, z + Math.random()); particles.smoke(x + 0.5, y + 1, z + 0.5, 1, 0.2); }
     }
     if(portalCooldown>0)portalCooldown--;
@@ -395,11 +578,11 @@ function boot(): void {
       for (let dz = -need; dz <= need; dz++) for (let dx = -need; dx <= need; dx++) { total++; if (world.chunk(pcx + dx, pcz + dz)?.meshed) ready++; }
       menus.loading(ready < total ? 'Building terrain' : 'Done', ready / total);
       if (ready === total) {
-        if (!pendingSave) { const x = Math.floor(b.x), z = Math.floor(b.z); b.set(x + 0.5, topSolid(x, z), z + 0.5); }
+        if (!pendingSave?.player) { const x = Math.floor(b.x), z = Math.floor(b.z); b.set(x + 0.5, topSolid(x, z), z + 0.5); }
         state = 'playing'; hud.el.hidden = false; hud.hotbar(player.inv, player.selected); r.fx.set(0, 0.5, 0, 0);
         lock();
-        hud.actionbar(pendingSave ? `Welcome back to ${meta!.name}` : player.creative ? 'Creative mode: double-tap Space to fly, E for blocks' : 'Punch a tree to get started. E opens your inventory', 6);
-        if (pendingSave === undefined) void save();
+        hud.actionbar(mp ? `Welcome to ${meta!.name}` : pendingSave ? `Welcome back to ${meta!.name}` : player.creative ? 'Creative mode: double-tap Space to fly, E for blocks' : 'Punch a tree to get started. E opens your inventory', 6);
+        if (pendingSave === undefined || mp) void save();
       }
       r.setEnvironment(0.2, 0, 0, 0, null, 0, dt); cam.position.set(b.x, 90, b.z); r.render();
       return;
@@ -416,7 +599,13 @@ function boot(): void {
     cam.rotateZ(Math.sin(walk * Math.PI) * bob * 0.05); cam.rotateX(Math.abs(Math.cos(walk * Math.PI - 0.2) * bob) * 0.08);
     if (player.hurtTime > 0) { const h = (player.hurtTime - a) / 10; cam.rotateZ(Math.sin(h * h * h * h * Math.PI) * 0.24); }
     if (!player.alive) cam.rotateZ(0.5);
-    const eyeBlock = world.at(ex, ey, ez) >> 4, under = eyeBlock === B.water ? 1 : eyeBlock === B.lava ? 2 : 0;
+    const eyeBlock = world.at(ex, ey, ez) >> 4, under = isWaterlike(eyeBlock) ? 1 : eyeBlock === B.lava ? 2 : 0;
+    let surface = Math.floor(ey);
+    if (under === 1) while (surface < H && isWaterlike(world.id(Math.floor(ex), surface, Math.floor(ez)))) surface++;
+    U.uWaterSurface.value = surface - 1 / 9;
+    const swim = player.pSwim + (player.swim - player.pSwim) * a;
+    const swimPhase = walk * 9;
+    cam.rotateZ(Math.sin(swimPhase) * 0.025 * swim);
     const fov = settings.fov * (under === 1 ? 60 / 70 : 1) * player.fovMod;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 12); cam.updateProjectionMatrix(); }
     sound.listener(ex, ey, ez, player.yaw);
@@ -427,7 +616,7 @@ function boot(): void {
     else if (under === 2) underCol.setRGB(2.4, 0.5, 0.06);
     const heldDef = player.held() ? items[player.held()!.id] : null, offDef=player.inv[40]?items[player.inv[40]!.id]:null, offLight=offDef?.block!==undefined?defs[offDef.block].emit:0, heldLight = Math.max(offLight, heldDef?.block !== undefined ? defs[heldDef.block].emit : heldDef?.id === 'lava_bucket' ? 15 : 0);
     const biome = col ? col.biome[ci] : 0, wet = (world.dim==='overworld'?rain:0) * (DRY.has(biome) ? 0 : 1);
-    r.setEnvironment(dayTime() / 24000, Math.floor(ticks / 24000), wet, under, under ? underCol : null, heldLight, dt, world.dim, BIOMES[biome]);
+    r.setEnvironment((dayTime() + (paused ? 0 : a)) / 24000, Math.floor(ticks / 24000), wet, under, under ? underCol : null, heldLight, dt, world.dim, BIOMES[biome]);
     if (lightning > 0) { lightning = Math.max(0, lightning - dt * 3.5); U.uAmbient.value.lerp(tmp.setRGB(1.6, 1.7, 2), lightning * 0.8); }
     r.fx.x = under === 1 ? 1 : 0; r.fx.y = 0.5 + (player.health <= 6 && !player.creative ? 0.5 : 0); r.fx.z = Math.max(0, Math.max(r.fx.z - dt * 2.5, player.hurtTime > 0 ? player.hurtTime / 14 : 0));
     if (!player.alive) r.fx.z = 0.9;
@@ -440,19 +629,21 @@ function boot(): void {
     else r.setTarget(0, 0, 0, null, -1);
 
     // Entities, particles, hand
-    ents.render(a);
+    ents.render(a); books.render(a, world); mp?.render(a);
     if (!paused) { particles.update(dt, world); if (wet > 0.02) particles.weather(world, ex, ey, ez, wet, COLD.has(biome) || ey > 100, dt); }
     if (hand) {
       hand.root.visible = player.alive && !hudHidden;
       const sw = player.swinging ? player.pSwing + ((player.swing < player.pSwing ? 1 : player.swing) - player.pSwing) * a : 0;
       lagYaw += (player.yaw - lagYaw) * Math.min(1, dt * 14); lagPitch += (player.pitch - lagPitch) * Math.min(1, dt * 14);
       const fx = Math.floor(ex), fy = Math.floor(ey), fz = Math.floor(ez);
-      hand.update(cam, sw, player.eat / 32, bx * 0.6, by * 0.6, (player.yaw - lagYaw) * 3, (player.pitch - lagPitch) * 3, world.sky(fx, fy, fz) / 15, Math.max(world.blockLight(fx, fy, fz), heldLight) / 15, now / 1000);
+      { const hs = player.heldShown(); hand.pose = !player.alive ? '' : hs === 'trident' && player.bowCharge > 0 ? 'trident' : hs?.startsWith('crossbow_pulling') ? 'crossbow' : hs === 'crossbow_arrow' ? 'aim' : ''; hand.poseT = hand.pose === 'crossbow' ? player.bowCharge / Math.max(1, crossbowChargeTicks(levelOf(player.held(), 'quick_charge'))) : player.bowCharge / 10; }
+      hand.update(cam, sw, player.eat / 32, bx * 0.6, by * 0.6, (player.yaw - lagYaw) * 3, (player.pitch - lagPitch) * 3, world.sky(fx, fy, fz) / 15, Math.max(world.blockLight(fx, fy, fz), heldLight) / 15, now / 1000, swim, swimPhase, player.swinging || input.left || input.right || player.blocking || player.eat > 0 || player.bowCharge > 0, player.heldShown());
       hand.equipment(player.inv[40]?.id??null,player.blocking,player.heldId()==='shield',world.sky(fx,fy,fz)/15,Math.max(world.blockLight(fx,fy,fz),heldLight)/15);
     }
 
     // HUD
     hud.el.style.visibility = hudHidden ? 'hidden' : '';
+    hud.xp(player.xpLevel, player.xpProgress, player.creative);
     hud.status(Math.ceil(player.health), player.hunger, player.air, player.creative, ticks, player.flashTicks > 0 && Math.floor(player.flashTicks / 3) % 2 === 0, player.saturation);
     hud.cooldown(player.attackCharge()); hud.update(dt);
     if (debug) {
@@ -470,10 +661,11 @@ function boot(): void {
 
   // Hooks for automated checks.
   Object.assign(window, { __bh: {
-    get state() { return state; }, get player() { return player; }, get world() { return world; }, get ents() { return ents; }, get sim() { return sim; }, r, menus, screens, input, settings, hud,
+    get state() { return state; }, get player() { return player; }, get world() { return world; }, get ents() { return ents; }, get sim() { return sim; }, r, menus, screens, input, settings, hud, particles, books,
     start: (seed = 'test', mode: 'survival' | 'creative' = 'creative') => start({ id: 'autotest', name: 'Test', seed, mode, created: 0, played: 0 }, undefined),
     setTime: (t: number) => { ticks = t; }, setRain: (v: boolean) => { raining = v; rain = v ? 1 : 0; weatherTimer = 1e9; }, tick, isNight,
+    setThunder: (v: boolean) => { thunder = v; thunderTimer = 1e9; }, get thundering() { return thundering(); }, strike: (x: number, y: number, z: number) => ents.add(new Lightning(ents, x, y, z)),
     spawnMob: (kind: Mob['kind'], x: number, y: number, z: number) => ents.add(new Mob(ents.h, kind, x, y, z)),
-    unpause: () => { paused = false; menus.hide(); }, get paused() { return paused; }, travel, snapshotDimension, get dimensions(){snapshotDimension();return dimensions;}, get dragon(){return dragon;}, captureSave, restore:(data:SaveData)=>start(meta!,data), mk, B,
+    unpause: () => { paused = false; menus.hide(); }, get paused() { return paused; }, travel, snapshotDimension, get dimensions(){snapshotDimension();return dimensions;}, get dragon(){return dragon;}, captureSave, restore:(data:SaveData)=>start(meta!,data), mk, B, joinRealm, get mp() { return mp; }, blockEntities,
   } });
 }

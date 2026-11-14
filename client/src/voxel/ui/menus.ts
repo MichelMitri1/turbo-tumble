@@ -2,6 +2,8 @@
 import type { Settings } from '../render/renderer';
 import type { WorldMeta } from '../storage';
 import { iconUrl } from '../render/atlas';
+import { profile, saveProfile, remember, listRealms, createRealm, deleteRealm, probe } from '../net/realms-api';
+import { REALM_CODE, type RealmInfo } from '../net/protocol';
 
 export interface MenuHost {
   settings: Settings;
@@ -13,7 +15,14 @@ export interface MenuHost {
   resume(): void;
   quit(): void;
   respawn(): void;
+  readonly hasLastDeath: boolean;
+  teleportToLastDeath(): void;
+  teleportToSpawn(): void;
   click(): void;
+  /** Realms: join one by its code. */
+  joinRealm(code: string): Promise<void>;
+  /** While in a realm: its code (shown in the pause menu). */
+  readonly online: { code: string; lan: boolean } | null;
 }
 const SPLASHES = ['One more block!', 'Now with shadows!', 'Punch a tree!', 'Hand-painted pixels!', 'Mind the creepers!', 'Sunsets included!', '100% procedural!', 'Dig straight down?', 'Sheep go baa!', 'Torches flicker!', 'Sleep tight!', 'Sand falls!'];
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -30,9 +39,9 @@ export class Menus {
 
   title(): void {
     this.set('title', 'bh-title', `<div class="logo">BLOCKHOLLOW<span class="splash">${SPLASHES[Math.floor(Math.random() * SPLASHES.length)]}</span></div>
-      <div class="buttons"><button class="btn" id="single">Singleplayer</button><button class="btn" id="opts">Options...</button><button class="btn" id="arcade">Quit to Arcade</button></div>
+      <div class="buttons"><button class="btn" id="single">Singleplayer</button><button class="btn" id="realms">Realms (Multiplayer)</button><button class="btn" id="opts">Options...</button><button class="btn" id="arcade">Quit to Arcade</button></div>
       <div class="foot"><span>Blockhollow 1.0</span><span>Original textures, shaders &amp; sounds</span></div>`);
-    this.on('single', () => void this.worlds()); this.on('opts', () => this.options('title')); this.on('arcade', () => { location.href = '/'; });
+    this.on('single', () => void this.worlds()); this.on('realms', () => void this.realms()); this.on('opts', () => this.options('title')); this.on('arcade', () => { location.href = '/'; });
   }
   async worlds(): Promise<void> {
     const list = await this.host.worlds();
@@ -62,12 +71,77 @@ export class Menus {
     this.on('back', () => void this.worlds());
     this.el.querySelector<HTMLInputElement>('#name')?.select();
   }
+  /** Realms tab: worlds kept on the game server, shared with friends by a 6-letter code. */
+  async realms(error = ''): Promise<void> {
+    const me = profile();
+    let tab: 'mine' | 'joined' = 'mine', list: RealmInfo[] = [], sel = '', status = 'Connecting to the server…', lan: string[] | null = null, err = error, loaded = false;
+    const draw = (): void => {
+      const shown = list.filter((r) => (tab === 'mine' ? r.mine : !r.mine)), cur = list.find((r) => r.id === sel);
+      this.set('realms', 'bh-menu dirt realms', `<h2>Realms</h2>
+        <div class="tabs"><button class="btn tab ${tab === 'mine' ? 'on' : ''}" id="t-mine">My Realms</button><button class="btn tab ${tab === 'joined' ? 'on' : ''}" id="t-joined">Joined Realms</button></div>
+        <div class="worlds">${shown.map((r) => `<div class="world ${r.id === sel ? 'on' : ''}" data-id="${r.id}"><img src="${iconUrl(r.mode === 'creative' ? 'bricks' : 'grass')}" alt=""><div>${esc(r.name)}<small>${r.mine ? 'Your realm' : `${esc(r.ownerName)}'s realm`} · code ${r.id} · ${r.mode === 'creative' ? 'Creative' : 'Survival'}${r.pvp ? '' : ' · no PvP'}${r.online ? ` · <b class="on">${r.online} online</b>` : ''}</small></div></div>`).join('') || `<p style="margin:auto;text-align:center">${!loaded ? '' : tab === 'mine' ? 'No realms yet. Create one and share its code with friends!' : 'Realms you join with a code show up here.'}</p>`}</div>
+        <p class="realm-status">${err ? `<span class="err">${esc(err)}</span><br>` : ''}${esc(status)}${lan ? `<br>Friends on your Wi-Fi open: ${lan.map((u) => `<b>${esc(u)}</b>`).join(' or ')}` : ''}</p>
+        <div class="row"><button class="btn wide" id="play" ${cur ? '' : 'disabled'}>Play Selected Realm</button><button class="btn wide" id="new">Create Realm</button></div>
+        <div class="row"><button class="btn wide" id="code">Join with Code</button><button class="btn wide" id="name">Name: ${esc(me.name)}</button></div>
+        <div class="row"><button class="btn wide" id="del" ${cur ? '' : 'disabled'}>${cur && !cur.mine ? 'Remove from List' : 'Delete Realm'}</button><button class="btn wide" id="back">Back</button></div>`);
+      this.on('t-mine', () => { tab = 'mine'; sel = ''; draw(); }); this.on('t-joined', () => { tab = 'joined'; sel = ''; draw(); });
+      this.el.querySelectorAll<HTMLElement>('.world').forEach((el) => { el.onclick = (): void => { sel = el.dataset.id!; draw(); }; el.ondblclick = (): void => void this.host.joinRealm(el.dataset.id!); });
+      this.on('play', () => { if (sel) void this.host.joinRealm(sel); });
+      this.on('new', () => this.createRealm());
+      this.on('code', () => this.joinCode());
+      this.on('name', () => { const n = prompt('Your name (shown above your head and in chat):', me.name)?.trim(); if (n) { me.name = n.replace(/[^\p{L}\p{N} _.\-!?']/gu, '').slice(0, 16) || me.name; saveProfile({ ...profile(), name: me.name }); draw(); } });
+      this.on('del', () => {
+        if (!cur) return;
+        if (!cur.mine) { remember(cur.id, false); list = list.filter((r) => r.id !== cur.id); sel = ''; draw(); return; }
+        if (!confirm(`Delete the realm "${cur.name}" for everyone? It cannot be undone.`)) return;
+        void deleteRealm(cur.id).then(() => { list = list.filter((r) => r.id !== cur.id); sel = ''; err = ''; draw(); }, (e: Error) => { err = e.message; draw(); });
+      });
+      this.on('back', () => this.title());
+    };
+    draw();
+    const [info, got] = await Promise.all([probe(), listRealms().catch((e: Error) => e)]);
+    if (this.current !== 'realms') return;
+    loaded = true; lan = info.lan;
+    if (got instanceof Error) { status = info.ok ? got.message : `Can't reach the game server (${info.url}). Realms need the server running.`; }
+    else { list = got; status = info.lan ? 'LAN server — friends on the same network can join.' : 'Online — friends join with your realm code from anywhere.'; if (tab === 'mine' && !list.some((r) => r.mine) && list.length) tab = 'joined'; }
+    draw();
+  }
+  private createRealm(): void {
+    let mode: 'survival' | 'creative' = 'survival', pvp = true;
+    this.set('create', 'bh-menu dirt', `<h2>Create Realm</h2>
+      <label class="field">Realm Name<input id="name" maxlength="32" value="${esc(profile().name)}'s Realm" autocomplete="off" spellcheck="false"></label>
+      <label class="field">Seed for the world generator<input id="seed" maxlength="32" placeholder="Leave blank for a random seed" autocomplete="off" spellcheck="false"></label>
+      <div class="row"><button class="btn wide" id="mode">Game Mode: Survival</button><button class="btn wide" id="pvp">PvP: ON</button></div>
+      <p id="blurb">A world kept on the server. Share its code and friends can join any time you're online.</p>
+      <div class="row"><button class="btn wide" id="go">Create Realm</button><button class="btn wide" id="back">Cancel</button></div>`);
+    this.on('mode', () => { mode = mode === 'survival' ? 'creative' : 'survival'; this.el.querySelector('#mode')!.textContent = `Game Mode: ${mode === 'survival' ? 'Survival' : 'Creative'}`; });
+    this.on('pvp', () => { pvp = !pvp; this.el.querySelector('#pvp')!.textContent = `PvP: ${pvp ? 'ON' : 'OFF'}`; });
+    this.on('go', () => {
+      const v = (id: string): string => this.el.querySelector<HTMLInputElement>(`#${id}`)!.value.trim();
+      void createRealm(v('name') || 'New Realm', v('seed') || String(Math.floor(Math.random() * 2 ** 31)), mode, pvp).then((r) => this.host.joinRealm(r.id), (e: Error) => void this.realms(e.message));
+    });
+    this.on('back', () => void this.realms());
+    this.el.querySelector<HTMLInputElement>('#name')?.select();
+  }
+  private joinCode(): void {
+    this.set('code', 'bh-menu dirt', `<h2>Join with Code</h2>
+      <label class="field">Realm code (6 letters, from the realm's pause menu)<input id="code" maxlength="6" autocomplete="off" spellcheck="false" style="text-transform:uppercase"></label>
+      <p id="blurb"></p>
+      <div class="row"><button class="btn wide" id="go">Join Realm</button><button class="btn wide" id="back">Cancel</button></div>`);
+    const input = this.el.querySelector<HTMLInputElement>('#code')!;
+    const go = (): void => { const c = input.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!REALM_CODE.test(c)) { this.el.querySelector('#blurb')!.textContent = 'Codes are 6 letters/numbers, like K7QMZP.'; return; } void this.host.joinRealm(c); };
+    input.onkeydown = (e): void => { if (e.key === 'Enter') go(); };
+    this.on('go', go); this.on('back', () => void this.realms());
+    input.focus();
+  }
   loading(text: string, p: number): void {
     if (this.current !== 'loading') this.set('loading', 'bh-menu dirt', '<h2 id="lt"></h2><div class="progress"><i></i></div>');
     this.el.querySelector('#lt')!.textContent = text; this.el.querySelector<HTMLElement>('.progress i')!.style.width = `${Math.round(p * 100)}%`;
   }
   pause(): void {
-    this.set('pause', 'bh-menu dim', `<h2>Game Menu</h2><button class="btn" id="resume">Back to Game</button><button class="btn" id="opts">Options...</button><button class="btn" id="quit">Save and Quit to Title</button>`);
+    const on = this.host.online;
+    this.set('pause', 'bh-menu dim', `<h2>Game Menu</h2>${on ? `<p class="realm-code">Realm code <b>${on.code}</b> — friends join from Realms → Join with Code${on.lan ? ' (LAN server)' : ''}</p>` : ''}<button class="btn" id="resume">Back to Game</button><button class="btn" id="last-death" ${this.host.hasLastDeath ? '' : 'disabled title="No death recorded yet"'}>Return to Last Death</button><button class="btn" id="spawn-point">Teleport to Spawn Point</button><button class="btn" id="opts">Options...</button><button class="btn" id="quit">${on ? 'Disconnect' : 'Save and Quit to Title'}</button>`);
+    this.on('last-death', () => this.host.teleportToLastDeath()); this.on('spawn-point', () => this.host.teleportToSpawn());
     this.on('resume', () => this.host.resume()); this.on('opts', () => this.options('pause')); this.on('quit', () => this.host.quit());
   }
   death(message: string): void {

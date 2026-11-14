@@ -9,7 +9,8 @@ import type { World } from '../world';
 
 const MAX = 3000;
 const SMOKE = Array.from({ length: 8 }, (_, i) => L(`p_smoke_${i}`));
-const TILE = { flame: L('p_flame'), crit: L('p_crit'), bubble: L('p_bubble'), splash: L('p_splash'), heart: L('p_heart'), dot: L('p_dot'), rain: L('p_rain'), snow: L('p_snow') };
+const GLYPHS = Array.from({ length: 6 }, (_, i) => L(`p_glyph_${i}`));
+const TILE = { sweep: L('p_sweep'), flame: L('p_flame'), crit: L('p_crit'), bubble: L('p_bubble'), splash: L('p_splash'), heart: L('p_heart'), dot: L('p_dot'), rain: L('p_rain'), snow: L('p_snow') };
 
 export class Particles {
   mesh: T.Mesh;
@@ -70,10 +71,29 @@ export class Particles {
   smoke(x: number, y: number, z: number, n = 1, shade = 0.25, spread = 0.1, size = 0.22): void {
     for (let i = 0; i < n; i++) { const s = shade * (0.7 + Math.random() * 0.6); this.add(x + (Math.random() - 0.5) * spread, y + (Math.random() - 0.5) * spread, z + (Math.random() - 0.5) * spread, (Math.random() - 0.5) * 0.3, 0.5 + Math.random() * 0.5, (Math.random() - 0.5) * 0.3, 0.6 + Math.random() * 0.9, size * (0.8 + Math.random() * 0.5), -0.2, 1, SMOKE[0], 0, 0, 1, s, s, s); }
   }
+  /** Campfire smoke: big, slow puffs that rise for several seconds (higher over hay). */
+  campfireSmoke(x: number, y: number, z: number, signal = false): void {
+    const s = 0.55 + Math.random() * 0.2; this.add(x, y, z, (Math.random() - 0.5) * 0.08, signal ? 1.6 + Math.random() * 0.4 : 0.9 + Math.random() * 0.3, (Math.random() - 0.5) * 0.08, signal ? 8 + Math.random() * 3 : 4 + Math.random() * 3, 0.5 + Math.random() * 0.3, -0.05, 1, SMOKE[0], 0, 0, 1, s, s, s, 0.85);
+  }
   flame(x: number, y: number, z: number): void { this.add(x, y, z, 0, 0.12, 0, 0.5 + Math.random() * 0.4, 0.2, 0, 2, TILE.flame, 0, 0, 1, 1, 1, 1, 2); }
   crit(x: number, y: number, z: number, n = 10): void { for (let i = 0; i < n; i++) this.add(x + (Math.random() - 0.5) * 0.6, y + Math.random() * 0.8, z + (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4, 0.4 + Math.random() * 0.3, 0.16, 6, 2, TILE.crit, 0, 0, 1, 1, 0.92, 0.7, 2); }
+  /** Cyan "enchanted hit" stars when enchantments add damage. */
+  magicCrit(x: number, y: number, z: number, n = 12): void { for (let i = 0; i < n; i++) this.add(x + (Math.random() - 0.5) * 0.6, y + Math.random() * 0.8, z + (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4, 0.4 + Math.random() * 0.3, 0.16, 6, 2, TILE.crit, 0, 0, 1, 0.35, 0.85, 1, 2); }
+  /** Broad pale arc in front of the player for a sweep attack. */
+  sweep(x: number, y: number, z: number, _yaw: number): void { this.add(x, y, z, 0, 0, 0, 0.25, 1.6, 0, 2, TILE.sweep, 0, 0, 1, 1, 1, 1, 1); }
+  /** A rune drifting from a bookshelf toward an enchanting table. */
+  glyph(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
+    const life = 1.2 + Math.random() * 0.6;
+    this.add(x, y, z, (tx - x) / life, (ty - y) / life + 0.5 * life, (tz - z) / life, life, 0.2, 1, 4, GLYPHS[Math.floor(Math.random() * GLYPHS.length)], 0, 0, 1, 0.82, 0.8, 0.95, 0.9);
+  }
+  /** Experience-bottle / XP sparkle. */
+  sparkle(x: number, y: number, z: number, n = 8): void { for (let i = 0; i < n; i++) this.add(x + (Math.random() - 0.5) * 0.8, y + Math.random() * 0.6, z + (Math.random() - 0.5) * 0.8, (Math.random() - 0.5), 1 + Math.random(), (Math.random() - 0.5), 0.6 + Math.random() * 0.4, 0.12, 1.5, 2, TILE.crit, 0, 0, 1, 0.75, 1, 0.3, 1); }
   hearts(x: number, y: number, z: number, n = 5): void { for (let i = 0; i < n; i++) this.add(x + (Math.random() - 0.5), y + Math.random() * 0.6, z + (Math.random() - 0.5), 0, 0.6, 0, 0.9, 0.25, 0, 2, TILE.heart, 0, 0, 1, 1, 1, 1, 2); }
   splash(x: number, y: number, z: number, n = 12, col: [number, number, number] = [0.45, 0.6, 1]): void { for (let i = 0; i < n; i++) this.add(x + (Math.random() - 0.5) * 0.6, y, z + (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 2, 1.5 + Math.random() * 2.5, (Math.random() - 0.5) * 2, 0.5 + Math.random() * 0.4, 0.14, 14, 0, TILE.splash, 0, 0, 1, col[0], col[1], col[2]); }
+  /** Paired surface ripples trailing the approaching fish. */
+  fishingWake(x: number, y: number, z: number, dx: number, dz: number): void {
+    for (const side of [-1, 1]) this.add(x, y, z, dz * side * .8, .02, -dx * side * .8, .35, .12, 0, 4, TILE.splash, 0, 0, 1, .8, .9, 1, .85);
+  }
   bubble(x: number, y: number, z: number): void { this.add(x, y, z, (Math.random() - 0.5) * 0.3, 0.9 + Math.random() * 0.5, (Math.random() - 0.5) * 0.3, 0.7 + Math.random(), 0.1, -1, 5, TILE.bubble, 0, 0, 1, 1, 1, 1); }
   explosion(x: number, y: number, z: number, power: number): void {
     for (let i = 0; i < 26 * power; i++) {

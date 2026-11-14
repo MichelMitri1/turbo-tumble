@@ -5,7 +5,7 @@
  * Vertex format (32 bytes): position f32×3 · aTex f32×3 (u, v, layer) · aLight u8×4 (sky, block,
  * ao|water depth, face) · aTint u8×4 (r, g, b, flags).
  */
-import { B, defs, MAX_IDS, OPAQUE, texOf, boxesOf, rotBox, type BlockDef } from './blocks';
+import { B, defs, MAX_IDS, OPAQUE, isWaterlike, texOf, boxesOf, rotBox, type BlockDef } from './blocks';
 import { L } from './textures';
 import { H } from './gen';
 import { hashI } from './noise';
@@ -95,7 +95,7 @@ function cube(buf: Buf, d: BlockDef, v: number, i: number, x: number, y: number,
       if (f === 3) { r = g = b = 255; }
       else if (f !== 2) { const up = pb[i + SY] >> 4; if (up === B.snow || up === B.snow_block) { layer = SNOW_SIDE; r = g = b = 255; } else flags = KIND.mask; }
     }
-    if (nid === B.water) flags |= F_SUB;
+    if (isWaterlike(nid)) flags |= F_SUB;
     const [su, sv] = TAN[f], cs = CORN[f];
     const rot = ROTATE[id] === 2 || (ROTATE[id] === 1 && f === 2) ? hashI(wx, y, wz, 911) & 3 : 0;
     const sk = [0, 0, 0, 0], bl = [0, 0, 0, 0], ao = [0, 0, 0, 0];
@@ -135,7 +135,7 @@ function boxes(buf: Buf, d: BlockDef, v: number, i: number, x: number, y: number
         if (d.fullFaces) { if (axis !== 0) ux = p[0]; if (axis !== 2) uz = p[2]; }
         let u = faceU(f, ux, uy, uz), w = faceV(f, ux, uy, uz);
         if (d.rotTop && f === 2) for (let k = 0; k < (meta & 3); k++) [u, w] = d.id === B.chest ? [w, 1 - u] : [1 - w, u];
-        buf.v(x + px, y + py, z + pz, u, w, layer, (l0 >> 4) * 17, (l0 & 15) * 17, 255, f, r, g, b, flags | (nv >> 4 === B.water ? F_SUB : 0));
+        buf.v(x + px, y + py, z + pz, u, w, layer, (l0 >> 4) * 17, (l0 & 15) * 17, 255, f, r, g, b, flags | (isWaterlike(nv >> 4) ? F_SUB : 0));
       }
       buf.quad();
     }
@@ -184,11 +184,13 @@ function torch(buf: Buf, v: number, i: number, x: number, y: number, z: number):
   face([[7, 10, 9], [9, 10, 9], [9, 10, 7], [7, 10, 7]], 7, 6, 9, 8, 2);
 }
 
+const sameFluid = (a: number, b: number): boolean => b === B.water ? isWaterlike(a) : a === b;
+
 function fluidHeight(i: number, id: number): number {
   const v = pb[i];
-  if (v >> 4 !== id) return -1;
-  if (pb[i + SY] >> 4 === id) return 1;
-  const m = v & 15;
+  if (!sameFluid(v >> 4, id)) return -1;
+  if (sameFluid(pb[i + SY] >> 4, id)) return 1;
+  const m = v >> 4 === id ? v & 15 : 0;
   return m === 0 || m >= 8 ? 8 / 9 : (8 - m) / 9;
 }
 function fluid(buf: Buf, d: BlockDef, v: number, i: number, x: number, y: number, z: number): void {
@@ -206,11 +208,11 @@ function fluid(buf: Buf, d: BlockDef, v: number, i: number, x: number, y: number
   };
   const h00 = corner(-1, -1), h10 = corner(1, -1), h11 = corner(1, 1), h01 = corner(-1, 1);
   let depth = 0;
-  if (water) for (let j = i - SY, k = 0; k < 7 && j >= 0 && pb[j] >> 4 === id; j -= SY, k++) depth++;
+  if (water) for (let j = i - SY, k = 0; k < 7 && j >= 0 && sameFluid(pb[j] >> 4, id); j -= SY, k++) depth++;
   const dep = Math.min(255, 24 + depth * 33);
   const light = (ni: number): number => { const a = pl[ni], o = pl[i]; return (Math.max(a >> 4, o >> 4) << 4) | Math.max(a & 15, o & 15); };
   const above = pb[i + SY] >> 4;
-  if (above !== id) {
+  if (!sameFluid(above, id)) {
     const lv = water ? light(i + SY) : 0xff, sky = (lv >> 4) * 17, blk = (lv & 15) * 17;
     buf.v(x, y + h01, z + 1, 0, 1, layer, sky, blk, dep, 2, r, g, b, flags);
     buf.v(x + 1, y + h11, z + 1, 1, 1, layer, sky, blk, dep, 2, r, g, b, flags);
@@ -219,7 +221,7 @@ function fluid(buf: Buf, d: BlockDef, v: number, i: number, x: number, y: number
     buf.quad(false, water);
   }
   const below = pb[i - SY] >> 4;
-  if (below !== id && !OPAQUE[below]) {
+  if (!sameFluid(below, id) && !OPAQUE[below]) {
     const lv = water ? light(i - SY) : 0xff, sky = (lv >> 4) * 17, blk = (lv & 15) * 17;
     for (const p of CORN[3]) buf.v(x + p[0], y, z + p[2], p[0], p[2], layer, sky, blk, dep, 3, r, g, b, flags);
     buf.quad();
@@ -227,7 +229,7 @@ function fluid(buf: Buf, d: BlockDef, v: number, i: number, x: number, y: number
   const hs = [[h11, h10], [h00, h01], [], [], [h01, h11], [h10, h00]];
   for (const f of [0, 1, 4, 5]) {
     const nid = pb[i + OFF[f]] >> 4;
-    if (nid === id || OPAQUE[nid]) continue;
+    if (sameFluid(nid, id) || OPAQUE[nid]) continue;
     if (nid === B.glass || nid === B.ice) continue;
     const lv = water ? light(i + OFF[f]) : 0xff, sky = (lv >> 4) * 17, blk = (lv & 15) * 17, cs = CORN[f], [ha, hb] = hs[f];
     const hts = [0, 0, hb, ha];
@@ -242,10 +244,11 @@ function fluid(buf: Buf, d: BlockDef, v: number, i: number, x: number, y: number
 
 function emit(v: number, i: number, x: number, y: number, z: number, wx: number, wz: number, conn: () => number): void {
   const d = defs[v >> 4];
+  if (d.waterlogged) fluid(transBuf, defs[B.water], B.water << 4, i, x, y, z);
   switch (d.shape) {
     case 'cube': cube(d.translucent ? transBuf : solidBuf, d, v, i, x, y, z, wx, wz); break;
     case 'cross': case 'crop': cross(solidBuf, d, v, i, x, y, z, wx, wz); break;
-    case 'boxes': boxes(solidBuf, d, v, i, x, y, z, d.connects ? conn() : 0); break;
+    case 'boxes': boxes(solidBuf, d, v, i, x, y, z, d.connects ? conn() : 0); if (v >> 4 === B.campfire && v & 4) cross(solidBuf, defs[B.fire], B.fire << 4, i, x, y, z, wx, wz); break;
     case 'torch': torch(solidBuf, v, i, x, y, z); break;
     case 'fluid': fluid(v >> 4 === B.water ? transBuf : solidBuf, d, v, i, x, y, z); break;
     default:

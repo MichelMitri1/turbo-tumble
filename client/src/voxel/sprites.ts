@@ -193,6 +193,10 @@ def('p_bubble', (t) => { t.fill(0, 0); sprite(t, ['.wwww.', 'wW...w', 'wW...w', 
 def('p_splash', (t) => { t.fill(0, 0); sprite(t, ['..w..', '..W..', '.wWw.', '.WWW.', '.wWw.'], { w: 0xdcecff, W: 0xffffff }, 5, 5); });
 def('p_heart', (t) => { t.fill(0, 0); sprite(t, ['.rr.rr.', 'rRRrRRr', 'rRWRRRr', 'rRRRRRr', '.rRRRr.', '..rRr..', '...r...'], { r: 0xa81410, R: 0xff2a2a, W: 0xffb0b0 }, 4, 4); });
 def('p_dot', (t) => { t.fill(0, 0); t.rect(6, 6, 4, 4, 0xffffff); });
+// Enchanting-table glyphs (several runes picked at random) and the sword-sweep arc.
+for (const [i, rows] of [['W.W', 'WWW', '.W.', '.W.'], ['WW.', 'W.W', 'WW.', 'W..'], ['.W.', 'WWW', 'W.W', 'W.W'], ['W..', 'WWW', '..W', 'WWW'], ['W.W', '.W.', 'W.W', 'W.W'], ['WWW', 'W..', 'WW.', 'W..']].entries())
+  def(`p_glyph_${i}`, (t) => { t.fill(0, 0); (rows as string[]).forEach((r, y) => [...r].forEach((c, x) => { if (c === 'W') t.rect(5 + x * 2, 4 + y * 2, 2, 2, 0xffffff); })); });
+def('p_sweep', (t) => { t.fill(0, 0); for (let x = 0; x < 16; x++) { const y = Math.round(9 - Math.sin((x / 15) * Math.PI) * 6); t.set(x, y, 0xffffff, 230); t.set(x, y + 1, 0xdcdcdc, 160); if (x > 2 && x < 13) t.set(x, y + 2, 0xbdbdbd, 90); } });
 def('p_rain', (t) => { t.fill(0, 0); for (const [x, y0, len] of [[2, 0, 7], [6, 5, 9], [10, 1, 6], [13, 8, 8], [4, 11, 5], [9, 10, 6]]) for (let y = y0; y < y0 + len; y++) t.set(x, y & 15, 0xa8c4ff, y === y0 ? 110 : 170); });
 def('p_snow', (t, s) => { t.fill(0, 0); for (let i = 0; i < 9; i++) { const x = Math.floor(h(s, i, 0) * 15), y = Math.floor(h(s, i, 1) * 15); t.set(x, y, 0xffffff, 230); if (i % 2) t.set(x + 1, y, 0xffffff, 230); } });
 
@@ -225,3 +229,10 @@ export const HUD: Record<string, Sprite> = {
   armor: hud(ARMOR, { d: 0x1a1a1a, M: 0xe0e0e0, m: 0x9a9a9a }),
 };
 export function spriteFromTile(t: Tile): Sprite { return { w: 16, h: 16, d: t.d }; }
+
+// Fishing equipment and the two additional raw fish use dedicated inventory sprites.
+item('fishing_rod', ['.............dd.', '............dMd.', '...........dMdd.', '..........dMd.d.', '.........dMd..d.', '........dMd...d.', '.......dMd....d.', '......dMd.....d.', '.....dMd......d.', '....dMd.......d.', '...dMd.......ddd', '..dMd........dRd', '.dMd..........d.', '.dd.............'], { d: 0x392d24, M: 0xa5834d, R: 0xdd453d });
+item('bowl', ['................', '................', '................', '................', '................', '..dddddddddddd..', '.dWWWWWWWWWWWWd.', '..dMMMMMMMMMMd..', '...dMmmmmmmMd...', '....dmmmmmmd....', '.....dddddd.....'], { d: 0x493024, W: 0xbb955d, M: 0x9b7247, m: 0x765033 });
+item('tripwire_hook', ['................', '......dddd......', '.....dWWWMd.....', '.....dWMMMd.....', '.....dWMMMd.....', '......dMMd......', '......dWWddd....', '......dWWWWMd...', '.......ddddMd...', '..........dMd...', '..........ddd...'], { d: 0x403a32, W: 0xd4d3c7, M: 0x9b997d });
+item('tropical_fish', ['................', '...........dd...', '......dddd.dOd..', '....ddOWOWdOOd..', '..ddOWOWOWOWd...', '.dOOOKOWOWOWd...', '..ddOWOWOWOWd...', '....ddOWOWdd....', '......dddd......'], { d: 0x71371b, O: 0xf69a35, W: 0xffecd2, K: 0x222829 });
+item('pufferfish', ['................', '......d..d......', '.....dYddYd.....', '...ddYYYYYYdd...', '..dYWYYYYYYWYd..', '..dYYKYYYYKYYd..', '.dYYYYYYYYYYYYd.', '..dYWWWWWWWWYd..', '...ddWWWWWWdd...', '.....dYddYd.....', '......d..d......'], { d: 0x756039, Y: 0xe4ba55, W: 0xf5e7b3, K: 0x25302d });

@@ -6,6 +6,11 @@ import { B, defs, mk, MAX_IDS, OPAQUE, isFluid, isLog, isLeaves, type Stack } fr
 import { tree, type TreeKind } from './features';
 import { netherFrame } from './portals';
 import { H, type World } from './world';
+import { items } from './items';
+import { fortuneOre } from './enchant';
+/** Two-part or special blocks that Silk Touch can't lift whole. */
+const NO_SILK = new Set(['bed', 'spawner', 'budding_amethyst', 'reinforced_deepslate', 'frosted_ice', 'end_portal_frame', 'chorus_plant']);
+const FORTUNE_UNIFORM: Record<string, number> = { redstone_ore: 99, deepslate_redstone_ore: 99, glowstone: 4, sea_lantern: 5, melon: 9 };
 
 export interface SimHooks {
   drop(x: number, y: number, z: number, s: Stack): void;
@@ -30,6 +35,8 @@ export class Sim {
   private sched = new Map<number, number[]>();
   private pending = new Set<string>();
   rand: () => number = Math.random;
+  /** Multiplayer: only a dimension's authority grows crops, spreads fire and grass. */
+  randomTicks = true;
 
   constructor(public world: World, public hooks: SimHooks) {
     world.onChange = (x, y, z, old, v): void => {
@@ -49,11 +56,18 @@ export class Sim {
   }
 
   /** Items a block yields. `tool` is the held item's tool kind; `tier` its harvest tier. */
-  dropsFor(v: number, tool = '', tier = 0): Stack[] {
+  dropsFor(v: number, tool = '', tier = 0, ench?: { silk?: boolean; fortune?: number }): Stack[] {
     const d = defs[v >> 4];
     if (d.needsTool && (tool !== d.tool || tier < d.tier)) return [];
-    if (d.drops) return d.drops(v & 15, tool, this.rand).filter((s) => s.n > 0);
-    return d.item === 'air' ? [] : [{ id: d.item, n: 1 }];
+    if (ench?.silk && items[d.key]?.block === d.id && !NO_SILK.has(d.key) && !d.key.endsWith('_door')) return [{ id: d.key, n: 1 }];
+    let out = d.drops ? d.drops(v & 15, tool, this.rand).filter((s) => s.n > 0) : d.item === 'air' ? [] : [{ id: d.item, n: 1 }];
+    const f = ench?.fortune ?? 0;
+    if (f > 0) {
+      if (d.key === 'gravel') out = [{ id: this.rand() < [0.1, 0.14, 0.25, 1][Math.min(3, f)] ? 'flint' : 'gravel', n: 1 }];
+      else if (d.key in FORTUNE_UNIFORM) out = out.map((s) => ({ ...s, n: Math.min(s.n + Math.floor(this.rand() * (f + 1)), d.key.includes('redstone') ? 99 : FORTUNE_UNIFORM[d.key]) }));
+      else if (d.key.endsWith('_ore') || d.key === 'amethyst_cluster') out = out.map((s) => s.id === d.key ? s : { ...s, n: s.n * fortuneOre(f, this.rand) });
+    }
+    return out;
   }
   /** Remove a block as if broken by the world (no tool), spilling drops. */
   pop(x: number, y: number, z: number, drop = true): void {
@@ -75,6 +89,7 @@ export class Sim {
     for (let i = 0; i < q.length && i < 9000; i += 3) this.update(q[i], q[i + 1], q[i + 2]);
     if (q.length > 9000) this.queue.push(...q.slice(9000));
     // Random ticks: 3 per 16³ section in the 7×7 chunks around the player.
+    if (!this.randomTicks) return;
     const pcx = Math.floor(px) >> 4, pcz = Math.floor(pz) >> 4, w = this.world;
     for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
       const c = w.chunk(pcx + dx, pcz + dz);
@@ -202,6 +217,7 @@ export class Sim {
   // ── Random ticks ───────────────────────────────────────────────────────────────────────────────
   private randomTick(x: number, y: number, z: number, v: number): void {
     const w = this.world, id = v >> 4, r = this.rand;
+    if (id === B.frosted_ice) { if (this.light(x, y + 1, z) > 11 - (v & 3)) w.set(x, y, z, (v & 3) >= 3 ? mk(B.water) : v + 1); return; }
     if (id === B.grass) {
       const up = w.get(x, y + 1, z), uid = up >> 4;
       if (OPAQUE[uid] || isFluid(uid) || (this.light(x, y + 1, z) < 4 && defs[uid].opacity > 2)) { w.set(x, y, z, mk(B.dirt)); return; }
@@ -306,6 +322,6 @@ export class Sim {
   }
 }
 const TICKS = new Uint8Array(MAX_IDS);
-for (const k of ['grass', 'wheat', 'farmland', 'oak_sapling', 'birch_sapling', 'spruce_sapling', 'oak_leaves', 'birch_leaves', 'spruce_leaves', 'acacia_leaves', 'sugar_cane', 'cactus', 'ice', 'snow']) TICKS[B[k]] = 1;
+for (const k of ['grass', 'wheat', 'farmland', 'oak_sapling', 'birch_sapling', 'spruce_sapling', 'oak_leaves', 'birch_leaves', 'spruce_leaves', 'acacia_leaves', 'sugar_cane', 'cactus', 'ice', 'snow', 'frosted_ice']) TICKS[B[k]] = 1;
 
 for(const d of defs)if(d.key.endsWith('_sapling')||isLeaves(d.id)||['mangrove_propagule','carrots','potatoes','beetroots','nether_wart'].includes(d.key))TICKS[d.id]=1;

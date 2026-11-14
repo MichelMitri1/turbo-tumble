@@ -38,7 +38,8 @@ export const isEndBiome = (b: number): boolean => b >= BI.THE_END;
 /** Spawner mob codes carried through chunk data. */
 export const SPAWNER_MOBS = ['zombie', 'skeleton', 'spider', 'cave_spider', 'blaze', 'silverfish', 'magma_cube', 'zombified_piglin'] as const;
 
-export const STRUCTURE_MOBS=['witch','villager','pillager','vindicator','evoker','guardian','shulker','piglin','wither_skeleton','blaze','enderman'] as const;
+/** Append-only: chunk marks store the index. */
+export const STRUCTURE_MOBS=['witch','villager','pillager','vindicator','evoker','guardian','shulker','piglin','wither_skeleton','blaze','enderman','cat','camel'] as const;
 
 export type Column = { h: number; biome: number; temp: number; wet: number; cont: number; ero: number; pv: number; river: number; cave: number };
 export type ChunkData = { blocks: Uint16Array; biome: Uint8Array; tint: Uint8Array; loot?: number[]; spawners?: number[]; marks?: number[] };

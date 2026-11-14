@@ -16,11 +16,13 @@ export interface ItemDef {
   fuel?: number;
   durability?: number;
   armor?: NonNullable<ReturnType<typeof armorInfo>>;
+  /** Render-only variants (crossbow draw stages) kept out of the creative palette. */
+  hidden?: boolean;
 }
 export const items: Record<string, ItemDef> = {};
 export const reg = (id: string, name: string, icon: string, o: Partial<ItemDef> = {}): ItemDef => (items[id] = { id, name, icon: L(icon), stack: 64, flat: true, ...o });
 
-const HIDDEN = new Set(['end_crystal_block', 'air', 'water', 'lava', 'wheat', 'farmland', 'bedrock', 'carrots', 'potatoes', 'beetroots', 'nether_wart', 'sweet_berry_bush', 'cocoa', 'fire', 'soul_fire', 'nether_portal', 'end_portal', 'end_gateway', 'bamboo_leaves', 'cave_vines', 'chorus_plant', 'kelp', 'tall_grass_double', 'large_fern_double', 'dirt_path', 'cocoa']);
+const HIDDEN = new Set(['frosted_ice', 'end_crystal_block', 'air', 'water', 'lava', 'wheat', 'farmland', 'bedrock', 'carrots', 'potatoes', 'beetroots', 'nether_wart', 'sweet_berry_bush', 'cocoa', 'fire', 'soul_fire', 'nether_portal', 'end_portal', 'end_gateway', 'bamboo_leaves', 'cave_vines', 'chorus_plant', 'kelp', 'tall_grass_double', 'large_fern_double', 'dirt_path', 'cocoa']);
 const FLAT_ICON: Record<string, string> = { oak_door: 'oak_door_item', bed: 'bed_item', sugar_cane: 'sugar_cane_item', bamboo: 'bamboo', vine: 'vine', glow_lichen: 'glow_lichen', weeping_vines: 'weeping_vines', twisting_vines: 'twisting_vines', rail: 'rail', iron_bars: 'iron_bars', glass_pane: 'glass', chain: 'chain', lantern: 'lantern', soul_lantern: 'soul_lantern', end_rod: 'end_rod', pink_petals: 'pink_petals', pointed_dripstone: 'pointed_dripstone_up', amethyst_cluster: 'amethyst_cluster', mangrove_propagule: 'mangrove_propagule', brewing_stand: 'brewing_stand', bell: 'bell', scaffolding: 'scaffolding_top', hanging_roots: 'hanging_roots', spore_blossom: 'spore_blossom', seagrass: 'seagrass', sea_pickle: 'sea_pickle' };
 for (const w of ['birch', 'spruce', 'acacia', 'jungle', 'dark_oak', 'mangrove', 'cherry', 'pale_oak', 'crimson', 'warped']) FLAT_ICON[`${w}_door`] = 'oak_door_item';
 for (const c of ['tube', 'brain', 'bubble', 'fire', 'horn']) { FLAT_ICON[`${c}_coral`] = `${c}_coral`; FLAT_ICON[`${c}_coral_fan`] = `${c}_coral_fan`; }
@@ -51,6 +53,9 @@ reg('flint_and_steel', 'Flint and Steel', 'flint_and_steel', { stack: 1, tool: {
 for(const [material,m]of Object.entries(ARMOR_MATERIALS))for(const part of ['helmet','chestplate','leggings','boots']){
  const id=`${material}_${part}`,armor=armorInfo(id)!;reg(id,`${m.label} ${part[0].toUpperCase()+part.slice(1)}`,id,{stack:1,armor,durability:armor.durability});
 }
+reg('fishing_rod', 'Fishing Rod', 'fishing_rod', { stack: 1, durability: 64, fuel: 300 });
+reg('bowl', 'Bowl', 'bowl', { fuel: 100 });
+reg('tripwire_hook', 'Tripwire Hook', 'tripwire_hook');
 reg('shield','Shield','shield',{stack:1,durability:336});
 reg('bow','Bow','bow',{stack:1,durability:384});reg('arrow','Arrow','arrow');reg('spider_eye','Spider Eye','spider_eye');
 reg('stick', 'Stick', 'stick');
@@ -69,6 +74,7 @@ food('porkchop', 'Raw Porkchop', 3, 1.8); food('cooked_porkchop', 'Cooked Porkch
 food('beef', 'Raw Beef', 3, 1.8); food('steak', 'Steak', 8, 12.8);
 food('chicken', 'Raw Chicken', 2, 1.2); food('cooked_chicken', 'Cooked Chicken', 6, 7.2);
 food('mutton', 'Raw Mutton', 2, 1.2); food('cooked_mutton', 'Cooked Mutton', 6, 9.6);
+food('tropical_fish', 'Tropical Fish', 1, 0.2); food('pufferfish', 'Pufferfish', 1, 0.2);
 food('cod','Raw Cod',2,.4);food('salmon','Raw Salmon',2,.4);food('cooked_cod','Cooked Cod',5,6);food('cooked_salmon','Cooked Salmon',6,9.6);
 food('rotten_flesh', 'Rotten Flesh', 4, 0.8);
 for (const [id, ticks] of Object.entries(FUEL)) if (items[id]) items[id].fuel = ticks;
@@ -98,6 +104,9 @@ export function shaped(out: string, n: number, pattern: string[], key: Record<st
 export const shapeless = (out: string, n: number, ...any: string[]): void => { recipes.push({ out: { id: out, n }, any }); };
 
 for (const w of ['oak', 'birch', 'spruce', 'acacia', 'jungle', 'dark_oak', 'mangrove', 'cherry', 'pale_oak', 'crimson', 'warped']) shapeless(`${w}_planks`, 4, `${w}_log`);
+shaped('fishing_rod', 1, ['  s', ' sl', 's l'], { s: 'stick', l: 'string' });
+shaped('bowl', 4, ['p p', ' p '], { p: '#planks' });
+shaped('tripwire_hook', 2, ['i', 's', 'p'], { i: 'iron_ingot', s: 'stick', p: '#planks' });
 shaped('stick', 4, ['p', 'p'], { p: '#planks' });
 shaped('crafting_table', 1, ['pp', 'pp'], { p: '#planks' });
 shaped('furnace', 1, ['ccc', 'c c', 'ccc'], { c: 'cobblestone' });

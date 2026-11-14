@@ -2,7 +2,7 @@
  * Tick-based (20 Hz) AABB physics shared by the player, mobs, item drops and falling blocks.
  * Constants follow the familiar feel: 0.08 gravity, 0.98 drag, 0.42 jump, 0.6 step-up.
  */
-import { B, defs } from './blocks';
+import { B, defs, isWaterlike } from './blocks';
 import type { World } from './world';
 
 export class Body {
@@ -83,7 +83,7 @@ export function move(world: World, b: Body, dx: number, dy: number, dz: number, 
   b.inWater = b.inLava = b.onLadder = false;
   for (let y = Math.floor(b.y + 0.05); y <= Math.floor(b.y + b.h * 0.6); y++) for (let z = Math.floor(b.z - hw + 0.05); z <= Math.floor(b.z + hw - 0.05); z++) for (let x = Math.floor(b.x - hw + 0.05); x <= Math.floor(b.x + hw - 0.05); x++) {
     const id = world.id(x, y, z);
-    if (id === B.water) b.inWater = true; else if (id === B.lava) b.inLava = true;
+    if (isWaterlike(id)) b.inWater = true; else if (id === B.lava) b.inLava = true;
   }
   const feet = world.id(Math.floor(b.x), Math.floor(b.y + 0.1), Math.floor(b.z));
   if (defs[feet].climbable) b.onLadder = true;
@@ -101,22 +101,30 @@ export function accelerate(b: Body, strafe: number, forward: number, yaw: number
 }
 
 /** One tick of walking / swimming / climbing. `speed` is blocks-per-tick top walking speed. */
-export function travel(world: World, b: Body, strafe: number, forward: number, yaw: number, speed: number, jump: boolean, sneak: boolean): void {
+/** `mods`: Depth Strider / Soul Speed levels of the mover's boots. */
+export function travel(world: World, b: Body, strafe: number, forward: number, yaw: number, speed: number, jump: boolean, sneak: boolean, mods?: { depth?: number; soul?: number; swimming?: boolean; pitch?: number }): void {
   b.px = b.x; b.py = b.y; b.pz = b.z;
   if (b.inWater || b.inLava) {
-    accelerate(b, strafe, forward, yaw, 0.02 * (speed / 0.2158));
+    const swimming = b.inWater && mods?.swimming;
+    // Depth Strider blends water friction/acceleration toward walking values.
+    let ds = b.inWater ? Math.min(3, mods?.depth ?? 0) / 3 : 0; if (!b.onGround) ds *= 0.5;
+    const swimA = 0.02 * (speed / 0.2158);
+    accelerate(b, strafe, forward * (swimming ? Math.cos(mods?.pitch ?? 0) : 1), yaw, swimming ? 0.045 + ds * 0.015 : swimA + (speed * 0.4633 - swimA) * ds);
+    if (swimming) b.vy += Math.sin(mods?.pitch ?? 0) * forward * 0.045 - b.vy * 0.08;
+    if (sneak) b.vy -= 0.04;
     if (jump) b.vy += 0.04;
     const wasY = b.y;
     move(world, b, b.vx, b.vy, b.vz);
-    const drag = b.inLava ? 0.5 : 0.8;
-    b.vx *= drag; b.vy *= b.inLava ? 0.5 : 0.8; b.vz *= drag; b.vy -= 0.02;
+    const drag = b.inLava ? 0.5 : swimming ? 0.9 : 0.8 + (0.546 - 0.8) * ds;
+    b.vx *= drag; b.vy *= b.inLava ? 0.5 : 0.8; b.vz *= drag; b.vy -= swimming ? 0.002 : 0.02;
     if (b.collidedH && free(world, b, b.vx, b.vy + 0.6 - b.y + wasY, b.vz)) b.vy = 0.3;
     return;
   }
   const below = world.id(Math.floor(b.x), Math.floor(b.y - 0.5), Math.floor(b.z));
   const slip = b.onGround ? ([B.ice,B.packed_ice].includes(below) ? 0.98 : below===B.blue_ice?.989:0.6) * 0.91 : 0.91;
   const a = b.onGround ? speed * 0.4633 * Math.pow(0.546 / slip, 3) : 0.02 * (speed / 0.2158);
-  accelerate(b, strafe, forward, yaw, a*(below===B.soul_sand?.4:1));
+  const soulBlock = below === B.soul_sand || below === B.soul_soil, soul = soulBlock ? mods?.soul ?? 0 : 0;
+  accelerate(b, strafe, forward, yaw, a * (soul ? 1 + 0.3 * (1 + 0.35 * soul) : below === B.soul_sand ? .4 : 1));
   if(world.at(b.x,b.y+.1,b.z)>>4===B.cobweb||world.at(b.x,b.y+1,b.z)>>4===B.cobweb){b.vx*=.25;b.vz*=.25;b.vy*=.05;}
   if (b.onLadder) {
     b.vx = Math.max(-0.15, Math.min(0.15, b.vx)); b.vz = Math.max(-0.15, Math.min(0.15, b.vz));

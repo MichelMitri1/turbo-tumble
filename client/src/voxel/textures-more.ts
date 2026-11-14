@@ -264,6 +264,14 @@ def('smithing_table_side', (t) => { t.copy(from('spruce_planks')); t.rect(0, 0, 
 def('cartography_table_side', (t) => { t.copy(from('dark_oak_planks')); t.rect(2, 4, 12, 8, 0xd8c8a0); t.rect(4, 6, 4, 4, 0x8a6a3a); });
 def('loom_side', (t) => { t.copy(from('oak_planks')); t.rect(2, 2, 12, 10, 0xe8e8e8); for (let y = 3; y < 11; y += 2) t.rect(2, y, 12, 1, 0xc08080); });
 def('stonecutter_side', (t) => { t.copy(from('stone')); t.rect(0, 0, 16, 2, 0x4a4a4a); t.rect(0, 2, 16, 1, 0x8a8a8a); });
+// Campfire logs: bark (charred along the bottom), glowing embers when lit, ringed ends.
+const campBark = (t: Tile, s: number, lit: boolean): void => {
+  t.each((x, y) => { const n = h(s, x, y), stripe = (x * 7 + (y >> 2)) % 5 === 0 ? 0.88 : 1; return sh(mix(0x5a4228, 0x3a2a18, n), stripe); });
+  for (let x = 0; x < 16; x++) for (let y = 12; y < 16; y++) { const f = (y - 12) / 4; t.set(x, y, lit && y >= 13 && h(s + 3, x, y) < 0.3 + f * 0.15 ? mix(0xc8401a, 0xf0802a, h(s + 5, x, y) * 0.7) : sh(t.get(x, y), 0.7 - f * 0.3)); }
+};
+def('campfire_log', (t, s) => campBark(t, s, false));
+def('campfire_log_lit', (t, s) => campBark(t, s, true));
+def('campfire_log_end', (t, s) => { t.each((x, y) => { const d = Math.hypot(x - 7.5, y - 7.5); return d > 6.5 ? 0x3a2a18 : sh(0xa07a4a, Math.floor(d) % 2 ? 0.86 : 1 + 0.06 * h(s, x, y)); }); });
 def('grindstone_side', (t) => { t.fill(0x8a8a8a, 0); t.rect(2, 2, 12, 12, 0x7a7a7a); t.rect(3, 3, 10, 10, 0x9a9a9a); t.rect(7, 7, 2, 2, 0x3a3a3a); });
 def('lectern_side', (t) => { t.copy(from('oak_planks')); t.rect(0, 0, 16, 3, 0x9f844d); t.rect(6, 3, 4, 13, 0x7e6237); });
 def('smoker_front', (t) => { t.copy(from('furnace_front')); t.rect(0, 0, 16, 2, 0x5a4a3a); });
@@ -308,3 +316,8 @@ def('mangrove_roots',(t,s)=>{t.fill(0x5d4937,0);for(let y=0;y<16;y++)for(let x=0
 def('mushroom_stem',(t,s)=>t.each((x,y)=>pick([0xc8c0ac,0xdad3bf,0xe6ddcc],h(s,x>>1,y)*.7+vn(s,x,y,8,2)*.3)));
 def('red_mushroom_block',(t,s)=>{t.fill(0xb7382c);for(let y=1;y<16;y+=6)for(let x=1;x<16;x+=7)if(h(s,x,y)>.15)t.rect(x,y,3,3,0xe8d9c6);});
 def('brown_mushroom_block',blobRock([0x8b6a50,0x99785c,0xa9886a,0xb29273],4,4));
+// Anvil wear stages and Frost Walker ice (cracks spread as it ages).
+const crack = (t: Tile, s: number, n: number): void => { for (let i = 0; i < n; i++) { let x = 4 + Math.floor(h(s, i, 7) * 8), y = 1 + Math.floor(h(s, i, 8) * 13); for (let k = 0; k < 5; k++) { t.set(x, y, 0x1e1e1e); x += h(s, i, k) < 0.5 ? 1 : 0; y += h(s, k, i) < 0.6 ? 1 : -1; if (x > 11 || y < 1 || y > 14) break; } } };
+def('chipped_anvil_top', (t, s) => { t.copy(from('anvil_top')); crack(t, s, 2); });
+def('damaged_anvil_top', (t, s) => { t.copy(from('anvil_top')); crack(t, s, 5); t.rect(4, 6, 2, 3, 0x2a2a2a); });
+def('frosted_ice', (t, s) => { t.copy(from('ice')); for (let i = 0; i < 9; i++) { const x0 = Math.floor(h(s, i, 50) * 14), y0 = Math.floor(h(s, i, 51) * 14); t.set(x0, y0, 0xeef6ff, 230); t.set(x0 + 1, y0, 0xd6e8ff, 210); t.set(x0, y0 + 1, 0xd6e8ff, 210); } });

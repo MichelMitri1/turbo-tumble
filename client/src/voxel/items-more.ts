@@ -3,6 +3,7 @@ import { reg, food, shaped, shapeless, items, SMELT, TAGS } from './items';
 import { DYES } from './textures-more';
 import { WOOD_KINDS } from './wood-kinds';
 import { byKey } from './blocks';
+import { defineAnimalItems } from './items-animals';
 
 export function defineMoreItems(): void {
   reg('nether_brick','Nether Brick','brick_item');SMELT.netherrack='nether_brick';
@@ -76,7 +77,7 @@ export function defineMoreItems(): void {
   shaped('packed_ice', 1, ['iii', 'iii', 'iii'], { i: 'ice' }); shaped('blue_ice', 1, ['iii', 'iii', 'iii'], { i: 'packed_ice' }); shaped('moss_carpet', 3, ['mm'], { m: 'moss_block' }); shapeless('coarse_dirt', 4, 'dirt', 'dirt', 'gravel', 'gravel'); shaped('mud_bricks', 4, ['mm', 'mm'], { m: 'packed_mud' });
   shaped('crafting_table', 1, ['pp', 'pp'], { p: '#planks' }); shaped('bookshelf', 1, ['ppp', 'bbb', 'ppp'], { p: '#planks', b: 'book' }); shaped('beehive', 1, ['ppp', 'hhh', 'ppp'], { p: '#planks', h: 'honeycomb' }); shaped('target', 1, [' r ', 'rhr', ' r '], { r: 'redstone', h: 'hay_block' });
   shaped('note_block', 1, ['ppp', 'prp', 'ppp'], { p: '#planks', r: 'redstone' }); shaped('jukebox', 1, ['ppp', 'pdp', 'ppp'], { p: '#planks', d: 'diamond' }); shaped('piston', 1, ['ppp', 'cic', 'crc'], { p: '#planks', c: 'cobblestone', i: 'iron_ingot', r: 'redstone' }); shaped('dispenser', 1, ['ccc', 'cbc', 'crc'], { c: 'cobblestone', b: 'bow', r: 'redstone' });
-  shaped('crossbow', 1, ['sis', 'ttt', ' s '], { s: 'stick', i: 'iron_ingot', t: 'string' }); shaped('compass', 1, [' i ', 'iri', ' i '], { i: 'iron_ingot', r: 'redstone' }); shaped('clock', 1, [' g ', 'grg', ' g '], { g: 'gold_ingot', r: 'redstone' }); shaped('glass_bottle', 3, ['g g', ' g '], { g: 'glass' });
+  shaped('crossbow', 1, ['sis', 'tjt', ' s '], { s: 'stick', i: 'iron_ingot', t: 'string', j: 'tripwire_hook' }); shaped('compass', 1, [' i ', 'iri', ' i '], { i: 'iron_ingot', r: 'redstone' }); shaped('clock', 1, [' g ', 'grg', ' g '], { g: 'gold_ingot', r: 'redstone' }); shaped('glass_bottle', 3, ['g g', ' g '], { g: 'glass' });
   shaped('lead', 2, ['tt ', 'ts ', '  t'], { t: 'string', s: 'slime_ball' }); shaped('name_tag', 1, ['s', 'p'], { s: 'string', p: 'paper' }); shaped('map', 1, ['ppp', 'pcp', 'ppp'], { p: 'paper', c: 'compass' }); shapeless('writable_book', 1, 'book', 'ink_sac', 'feather');
   for (const c of Object.keys(DYES)) {
     const wool = c === 'white' ? 'wool' : `${c}_wool`;
@@ -88,4 +89,10 @@ export function defineMoreItems(): void {
   shapeless('orange_dye', 2, 'red_dye', 'yellow_dye'); shapeless('pink_dye', 2, 'red_dye', 'white_dye'); shapeless('light_blue_dye', 2, 'blue_dye', 'white_dye'); shapeless('lime_dye', 2, 'green_dye', 'white_dye'); shapeless('gray_dye', 2, 'black_dye', 'white_dye'); shapeless('light_gray_dye', 2, 'gray_dye', 'white_dye'); shapeless('cyan_dye', 2, 'blue_dye', 'green_dye'); shapeless('purple_dye', 2, 'blue_dye', 'red_dye'); shapeless('magenta_dye', 2, 'purple_dye', 'pink_dye');
   // Blocks that have no texture-backed block item yet but recipes reference.
   for (const id of ['copper_block', 'emerald_block', 'dried_kelp_block', 'packed_mud', 'mud_bricks', 'smooth_basalt', 'pitcher_plant']) if (!items[id]) reg(id, id.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' '), id === 'copper_block' ? 'copper_ingot' : id === 'emerald_block' ? 'emerald' : id === 'dried_kelp_block' ? 'dried_kelp' : id === 'smooth_basalt' ? 'basalt_top' : 'mud');
+  // Crossbow draw stages (render only), the mace and its parts.
+  for (const v of ['crossbow_pulling_0', 'crossbow_pulling_1', 'crossbow_pulling_2', 'crossbow_arrow']) reg(v, 'Crossbow', v, { stack: 1, hidden: true });
+  reg('mace', 'Mace', 'mace', { stack: 1, durability: 500, tool: { kind: '', tier: 0, speed: 1, damage: 6, durability: 500, cooldown: 1 / 0.6 } });
+  reg('heavy_core', 'Heavy Core', 'heavy_core', { stack: 64 }); reg('breeze_rod', 'Breeze Rod', 'breeze_rod');
+  shaped('mace', 1, ['h', 'r'], { h: 'heavy_core', r: 'breeze_rod' });
+  defineAnimalItems();
 }

@@ -1,25 +1,28 @@
 /** Slot/stack logic shared by the player inventory and every container. Pure data, no DOM. */
 import type { Stack } from './blocks';
 import { items, maxStack, craft, SMELT, SMELT_TICKS } from './items';
+import { SMELT_XP } from './enchant';
 
 export type Slot = Stack | null;
-export const same = (a: Slot, b: Slot): boolean => !!a && !!b && a.id === b.id && a.d === undefined && b.d === undefined;
-export const clone = (s: Slot): Slot => (s ? { ...s } : null);
+/** Plain stacks merge; damaged, enchanted, renamed or reworked items never do. */
+export const plain = (s: Stack): boolean => s.d === undefined && !s.e && s.name === undefined && !s.r && !s.ch && !s.mob;
+export const same = (a: Slot, b: Slot): boolean => !!a && !!b && a.id === b.id && plain(a) && plain(b);
+export const clone = (s: Slot): Slot => (s ? { ...s, ...(s.e ? { e: { ...s.e } } : {}), ...(s.mob ? { mob: { ...s.mob } } : {}) } : null);
 
 /** Merge a stack into slots [from, to): existing stacks first, then empty slots. Returns what did not fit. */
 export function insert(slots: Slot[], stack: Stack, from = 0, to = slots.length, reverse = false): number {
   let left = stack.n;
   const max = maxStack(stack.id), order: number[] = [];
   for (let i = from; i < to; i++) order.push(reverse ? to - 1 - (i - from) : i);
-  if (stack.d === undefined && max > 1) for (const i of order) {
+  if (plain(stack) && max > 1) for (const i of order) {
     const s = slots[i];
-    if (!s || s.id !== stack.id || s.d !== undefined || s.n >= max) continue;
+    if (!s || s.id !== stack.id || !plain(s) || s.n >= max) continue;
     const add = Math.min(left, max - s.n); s.n += add; left -= add;
     if (!left) return 0;
   }
   for (const i of order) {
     if (slots[i]) continue;
-    const add = Math.min(left, max); slots[i] = { id: stack.id, n: add, ...(stack.d !== undefined ? { d: stack.d } : {}) }; left -= add;
+    const add = Math.min(left, max); slots[i] = { ...clone(stack)!, n: add }; left -= add;
     if (!left) return 0;
   }
   return left;
@@ -29,9 +32,13 @@ export const give = (inv: Slot[], stack: Stack): number => insert(inv, stack, 0,
 export function count(inv: Slot[], id: string): number { let n = 0; for (const s of inv) if (s?.id === id) n += s.n; return n; }
 export function take(inv: Slot[], i: number, n = 1): void { const s = inv[i]; if (!s) return; s.n -= n; if (s.n <= 0) inv[i] = null; }
 
-export type Furnace = { type: 'furnace'; slots: Slot[]; burn: number; burnMax: number; cook: number };
+/** `xp` accumulates smelting experience until the output is taken. */
+export type Furnace = { type: 'furnace'; slots: Slot[]; burn: number; burnMax: number; cook: number; xp?: number };
 export type Chest = { type: 'chest'; slots: Slot[] };
-export type BlockEntity = Furnace | Chest;
+/** Up to four foods cooking, with their progress in ticks (Java: 600 each). */
+export type Campfire = { type: 'campfire'; slots: Slot[]; times: number[] };
+export type BlockEntity = Furnace | Chest | Campfire;
+export const newCampfire = (): Campfire => ({ type: 'campfire', slots: [null, null, null, null], times: [0, 0, 0, 0] });
 export const newFurnace = (): Furnace => ({ type: 'furnace', slots: [null, null, null], burn: 0, burnMax: 0, cook: 0 });
 export const newChest = (): Chest => ({ type: 'chest', slots: Array<Slot>(27).fill(null) });
 
@@ -59,6 +66,7 @@ export function tickFurnace(f: Furnace): boolean {
       f.cook = 0;
       take(f.slots, 0);
       if (out) out.n++; else f.slots[2] = { id: result!, n: 1 };
+      f.xp = Math.min(10000, (f.xp ?? 0) + (SMELT_XP[result!] ?? 0.1));
     }
   } else f.cook = f.burn > 0 ? 0 : Math.max(0, f.cook - 2);
   return f.burn > 0;

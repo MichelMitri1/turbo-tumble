@@ -259,5 +259,15 @@ export function defineMore(): void {
   add('mangrove_roots','Mangrove Roots','mangrove_roots',{...wood(.7),cutout:true,opaque:false,opacity:1});
   add('mushroom_stem','Mushroom Stem','mushroom_stem',{hardness:.2,tool:'axe',sound:'wood',drops:()=>[]});
   for(const color of ['red','brown'])add(`${color}_mushroom_block`,`${cap(color)} Mushroom Block`,`${color}_mushroom_block`,{hardness:.2,tool:'axe',sound:'wood',drops:(_m,_t,r)=>r()<.5?one(`${color}_mushroom`):[]});
+  // Appended last so existing saves keep their block ids. Anvils chip with use; frosted ice is Frost Walker's.
+  const anvilBoxes = (m: number): Box[] => [rotBox([2, 0, 2, 14, 4, 14], m & 3), rotBox([4, 4, 3, 12, 5, 13], m & 3), rotBox([6, 5, 4, 10, 10, 12], m & 3), rotBox([3, 10, 0, 13, 16, 16], m & 3)];
+  add('chipped_anvil', 'Chipped Anvil', ['chipped_anvil_top', 'anvil_side', 'anvil_side'], { ...rock(5), shape: 'boxes', opaque: false, opacity: 0, gravity: true, boxes: anvilBoxes });
+  add('damaged_anvil', 'Damaged Anvil', ['damaged_anvil_top', 'anvil_side', 'anvil_side'], { ...rock(5), shape: 'boxes', opaque: false, opacity: 0, gravity: true, boxes: anvilBoxes });
+  add('frosted_ice', 'Frosted Ice', 'frosted_ice', { hardness: 0.5, sound: 'glass', translucent: true, opacity: 1, drops: () => [] });
+  // Campfire (Java model): two logs along z, two across on top, an ash bed; bit 4 = lit.
+  const campBoxes = (m: number): Box[] => [rotBox([1, 0, 0, 5, 4, 16], m & 3), rotBox([11, 0, 0, 15, 4, 16], m & 3), rotBox([0, 3, 11, 16, 7, 15], m & 3), rotBox([0, 3, 1, 16, 7, 5], m & 3), rotBox([5, 0, 0, 11, 1, 16], m & 3)];
+  add('campfire', 'Campfire', ['campfire_log_end', 'campfire_log_end', 'campfire_log'], { ...wood(2), flammable: false, shape: 'boxes', opaque: false, opacity: 0, emit: 15, texMode: 'meta',
+    metaTex: Array.from({ length: 8 }, (_, m) => texList(m & 4 ? ['campfire_log_end', 'campfire_log_end', 'campfire_log_lit'] : ['campfire_log_end', 'campfire_log_end', 'campfire_log'])),
+    boxes: campBoxes, collision: () => [[0, 0, 0, 16, 7, 16]], select: () => [0, 0, 0, 16, 7, 16], drops: () => [{ id: 'charcoal', n: 2 }] });
   void L;
 }

@@ -3,6 +3,7 @@
  * terrain), plus 3D item meshes: mini blocks and sprites extruded one pixel thick.
  */
 import { MORE_MODELS, MORE_SIZES } from './models-more';
+import { ANIMAL_MODELS, ANIMAL_SIZES, undeadVariants, sheepVariants } from './models-animals';
 import * as T from 'three';
 import { renderTiles, S } from '../textures';
 import { hashI } from '../noise';
@@ -14,7 +15,7 @@ import { paintMobSkin, type Face, type Paint } from './mob-skins';
 export type { Face, Paint } from './mob-skins';
 
 // ── Skins ────────────────────────────────────────────────────────────────────────────────────────
-const SKIN = 512;
+const SKIN = 1024;
 const canvas = document.createElement('canvas'); canvas.width = canvas.height = SKIN;
 const ctx = canvas.getContext('2d')!;
 export const skinTexture = new T.CanvasTexture(canvas);
@@ -91,6 +92,7 @@ export const MODELS: Record<string, PartSpec[]> = {
     ...[[-6, 5], [2, 5], [-6, -9], [2, -9]].map(([x, z], i): PartSpec => ({ name: `leg${i}`, size: [4, 12, 4], at: [x, 0, z], pivot: [x + 2, 12, z + 2], pal: [0x443626, 0x3f3223], paint: (f, w, h, set) => { if (f !== 'top' && f !== 'bottom') for (let k = 0; k < w; k++) { set(k, h - 1, 0x8a8a8a); set(k, h - 2, i % 2 ? 0xf2f2f2 : 0x443626); } } })),
   ],
   sheep: [
+    { name: 'skin', size: [8, 7, 14], at: [-4, 12, -7], pal: [0xd8b8a4, 0xcca894, 0xe0c4b0] },
     { name: 'body', size: [10, 9, 16], at: [-5, 11, -8], pal: [0xf4f4f4, 0xe8e8e8, 0xfafafa, 0xdedede] },
     { name: 'head', size: [6, 6, 8], at: [-3, 16, 5], pivot: [0, 19, 7], pal: [0xb39680, 0xa98c76], paint: (f, w, h, set) => { if (f === 'front') { set(0, 2, 0xffffff); set(1, 2, 0x101010); set(4, 2, 0x101010); set(5, 2, 0xffffff); set(2, 4, 0xf0a5a2); set(3, 4, 0xf0a5a2); } else if (f !== 'bottom') for (let y = 0; y < (f === 'top' ? h - 2 : h); y++) for (let x = 0; x < (f === 'top' ? w : w - 2); x++) set(f === 'left' ? x + 0 : f === 'right' ? x + 2 : x, y, (x + y) % 3 ? 0xf4f4f4 : 0xe4e4e4); } },
     ...[[-5, 4], [1, 4], [-5, -8], [1, -8]].map(([x, z], i): PartSpec => ({ name: `leg${i}`, size: [4, 12, 4], at: [x, 0, z], pivot: [x + 2, 12, z + 2], pal: [0xb39680, 0xa98c76], paint: (f, w, h, set) => { if (f !== 'bottom') for (let y = 0; y < (f === 'top' ? h : 6); y++) for (let k = 0; k < w; k++) set(k, y, (k + y) % 3 ? 0xf4f4f4 : 0xe4e4e4); } })),
@@ -111,6 +113,15 @@ export const MODELS: Record<string, PartSpec[]> = {
     { name: 'armR', size: [4, 12, 4], at: [4, 12, -2], pivot: [6, 22, 0], pal: [0x5a8a4a, 0x527f44], paint: (f, w, _h, set) => { if (f !== 'top' && f !== 'bottom') for (let y = 0; y < 4; y++) for (let x = 0; x < w; x++) set(x, y, 0x00a8a8); } },
     { name: 'leg0', size: [4, 12, 4], at: [-4, 0, -2], pivot: [-2, 12, 0], pal: [0x463aa5, 0x3d3a9a, 0x4c40b0], paint: (f, w, h, set) => { if (f !== 'top') for (let x = 0; x < w; x++) set(x, h - 1, 0x4a4a4a); } },
     { name: 'leg1', size: [4, 12, 4], at: [0, 0, -2], pivot: [2, 12, 0], pal: [0x463aa5, 0x3d3a9a, 0x4c40b0], paint: (f, w, h, set) => { if (f !== 'top') for (let x = 0; x < w; x++) set(x, h - 1, 0x4a4a4a); } },
+  ],
+  // Drowned: waterlogged zombie with tattered teal shirt, kelp strands and glowing cyan eyes.
+  drowned: [
+    { name: 'body', size: [8, 12, 4], at: [-4, 12, -2], pal: [0x3f7f78, 0x37716b, 0x478a82], paint: (f, w, h, set) => { if (f === 'front' || f === 'back') { for (let x = 0; x < w; x++) for (let y = 0; y < 3; y++) if ((x * 7 + y * 3) % 5 < 2) set(x, h - 1 - y, 0x5a8f6a); for (const x of [1, 5]) for (let y = 2; y < 9; y++) if (y % 3) set(x, y, 0x2f6a3a); } } },
+    { name: 'head', size: [8, 8, 8], at: [-4, 24, -4], pivot: [0, 24, 0], pal: [0x5f9e94, 0x56938a, 0x67a89e], paint: (f, w, _h, set) => { if (f === 'top') { for (let x = 0; x < w; x++) if (x % 3 !== 1) set(x, 0, 0x2f6a3a); return; } if (f !== 'front') { for (let x = 0; x < w; x += 2) set(x, 0, 0x2f6a3a); return; } for (const x of [1, 2, 5, 6]) set(x, 4, 0x6ff7ff); for (let x = 2; x < 6; x++) set(x, 6, 0x24504a); set(3, 5, 0x3f7a72); set(4, 5, 0x3f7a72); for (let x = 0; x < w; x += 2) set(x, 0, 0x2f6a3a); } },
+    { name: 'armL', size: [4, 12, 4], at: [-8, 12, -2], pivot: [-6, 22, 0], pal: [0x5f9e94, 0x56938a], paint: (f, w, _h, set) => { if (f !== 'top' && f !== 'bottom') for (let y = 0; y < 3; y++) for (let x = 0; x < w; x++) if ((x + y) % 3) set(x, y, 0x3f7f78); } },
+    { name: 'armR', size: [4, 12, 4], at: [4, 12, -2], pivot: [6, 22, 0], pal: [0x5f9e94, 0x56938a], paint: (f, w, _h, set) => { if (f !== 'top' && f !== 'bottom') for (let y = 0; y < 3; y++) for (let x = 0; x < w; x++) if ((x + y) % 3) set(x, y, 0x3f7f78); } },
+    { name: 'leg0', size: [4, 12, 4], at: [-4, 0, -2], pivot: [-2, 12, 0], pal: [0x5a5a8a, 0x50507e, 0x62629a], paint: (f, w, h, set) => { if (f !== 'top') for (let x = 0; x < w; x++) { if (x % 2) set(x, h - 1, 0x5f9e94); set(x, h - 2, 0x5f9e94); } } },
+    { name: 'leg1', size: [4, 12, 4], at: [0, 0, -2], pivot: [2, 12, 0], pal: [0x5a5a8a, 0x50507e, 0x62629a], paint: (f, w, h, set) => { if (f !== 'top') for (let x = 0; x < w; x++) { if (x % 2 === 0) set(x, h - 1, 0x5f9e94); set(x, h - 2, 0x5f9e94); } } },
   ],
   creeper: [
     { name: 'body', size: [8, 12, 4], at: [-4, 6, -2], pal: [0x5fb349, 0x4f9f3c, 0x74c45c, 0x3f8a30, 0x8ad471, 0xb8e6a8] },
@@ -151,13 +162,19 @@ export const MODELS: Record<string, PartSpec[]> = {
     { name: 'arm', size: [4, 12, 4], at: [-2, -10, -2], pivot: [0, 0, 0], pal: [0xc68e6f, 0xbf876a, 0xcd9676], paint: (f, w, h, set) => { if (f === 'top') { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) set(x, y, 0x3f9a8f); return; } if (f === 'bottom') return; for (let y = 0; y < 4; y++) for (let x = 0; x < w; x++) set(x, y, y === 3 ? 0x34837a : 0x3f9a8f); } },
   ],
 };
-export const MOB_SIZE: Record<string, [number, number]> = { pig: [0.9, 0.9], cow: [0.9, 1.4], sheep: [0.9, 1.3], chicken: [0.4, 0.7],skeleton:[.6,1.99],spider:[1.4,.9],cod:[.5,.3],salmon:[.7,.4], zombie: [0.6, 1.95], creeper: [0.6, 1.7] };
+export const MOB_SIZE: Record<string, [number, number]> = { pig: [0.9, 0.9], cow: [0.9, 1.4], sheep: [0.9, 1.3], chicken: [0.4, 0.7],skeleton:[.6,1.99],spider:[1.4,.9],cod:[.5,.3],salmon:[.7,.4], zombie: [0.6, 1.95], drowned: [0.6, 1.95], creeper: [0.6, 1.7] };
 
 MORE_MODELS.cave_spider=MODELS.spider;Object.assign(MODELS,MORE_MODELS);Object.assign(MOB_SIZE,MORE_SIZES);
+undeadVariants(MODELS.zombie, MODELS.skeleton); sheepVariants(MODELS.sheep); Object.assign(MODELS, ANIMAL_MODELS); Object.assign(MOB_SIZE, ANIMAL_SIZES);
+/** Model for a kind, optionally in a variant (`rabbit.gold`, `villager.farmer`); kinds with only variants fall back to their first. */
+export function modelKey(kind: string, variant?: string): string {
+  if (variant && MODELS[`${kind}.${variant}`]) return `${kind}.${variant}`;
+  return MODELS[kind] ? kind : Object.keys(MODELS).find((k) => k.startsWith(`${kind}.`)) ?? kind;
+}
 
-export function buildModel(kind: string, mat: T.Material): { group: T.Group; parts: Record<string, T.Mesh> } {
+export function buildModel(kind: string, mat: T.Material, variant?: string): { group: T.Group; parts: Record<string, T.Mesh> } {
   const group = new T.Group(), parts: Record<string, T.Mesh> = {};
-  MODELS[kind].forEach((spec, i) => {
+  MODELS[modelKey(kind, variant)].forEach((spec, i) => {
     const m = part(spec, mat, i * 31 + kind.length, kind), name = spec.name ?? `p${i}`;
     if (name.includes('/')) { const parent = parts[name.split('/')[0]]; m.position.sub(parent.position); parent.add(m); }
     else group.add(m);

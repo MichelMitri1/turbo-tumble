@@ -23,6 +23,12 @@ export class World {
   chunks = new Map<number, Chunk>();
   /** Player/simulation edits per chunk: cell index → block value. */
   edits = new Map<number, Map<number, number>>();
+  /** Multiplayer: every local change (not ones arriving from the network). */
+  onEdit?: (x: number, y: number, z: number, v: number) => void;
+  /** True while an edit from another player is being applied. */
+  remote = false;
+  /** Multiplayer authority: other players' positions, kept loaded so their creatures live. */
+  extraCenters: [number, number][] = [];
   readonly seed: number; readonly gen: Generator;
   private pending = new Set<number>();
   private lastKey = NaN; private last: Chunk | undefined;
@@ -70,6 +76,7 @@ export class World {
     if (c.lit) this.relight(x, y, z, v);
     this.touch(c, x & 15, z & 15, true);
     this.onChange?.(x, y, z, old, v);
+    if (!this.remote) this.onEdit?.(x, y, z, v);
     // Breaking/reorienting one half restores its surviving partner to a single
     // chest. Metadata changes preserve the block entity and its contents.
     if (old >> 4 === B.chest && old & 12 && (v >> 4 !== B.chest || (old & 15) !== (v & 15))) {
@@ -117,7 +124,14 @@ export class World {
       }
       if (!c.lit && d <= radius + 1 && performance.now() - t0 < budgetMs && this.neighbours(cx, cz, false)) this.lightChunk(c);
     }
-    for (const [k, c] of this.chunks) if (Math.abs(c.cx - pcx) > R + 2 || Math.abs(c.cz - pcz) > R + 2) { this.onUnload?.(c); this.chunks.delete(k); this.lastKey = NaN; }
+    // Small loaded areas around other players (multiplayer authority).
+    const ex = this.extraCenters.map(([x, z]): [number, number] => [Math.floor(x) >> 4, Math.floor(z) >> 4]), ER = 4;
+    for (const [ecx, ecz] of ex) for (let dz = -ER; dz <= ER; dz++) for (let dx = -ER; dx <= ER; dx++) {
+      const cx = ecx + dx, cz = ecz + dz, k = ckey(cx, cz), c = this.chunks.get(k);
+      if (!c) { if (!this.pending.has(k) && this.pending.size < 12 && requests < 6) { this.pending.add(k); requests++; if (this.request) this.request(cx, cz); else this.provide(cx, cz, this.gen.generate(cx, cz)); } }
+      else if (!c.lit && Math.max(Math.abs(dx), Math.abs(dz)) < ER && performance.now() - t0 < budgetMs && this.neighbours(cx, cz, false)) this.lightChunk(c);
+    }
+    for (const [k, c] of this.chunks) if ((Math.abs(c.cx - pcx) > R + 2 || Math.abs(c.cz - pcz) > R + 2) && !ex.some(([x, z]) => Math.abs(c.cx - x) <= ER + 2 && Math.abs(c.cz - z) <= ER + 2)) { this.onUnload?.(c); this.chunks.delete(k); this.lastKey = NaN; }
   }
   neighbours(cx: number, cz: number, lit: boolean): boolean {
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const n = this.chunk(cx + dx, cz + dz); if (!n || (lit && !n.lit)) return false; }
@@ -288,6 +302,12 @@ export class World {
   }
 
   // ── Persistence ────────────────────────────────────────────────────────────────────────────────
+  /** An edit from another player: applied now if the chunk is loaded, else when it loads. */
+  applyRemote(x: number, y: number, z: number, v: number): void {
+    if (this.chunk(x >> 4, z >> 4)) { this.remote = true; try { this.set(x, y, z, v); } finally { this.remote = false; } return; }
+    const k = ckey(x >> 4, z >> 4); let e = this.edits.get(k); if (!e) this.edits.set(k, (e = new Map()));
+    e.set((y << 8) | ((z & 15) << 4) | (x & 15), v);
+  }
   exportEdits(): [number, number[]][] { return [...this.edits].map(([k, m]) => [k, [...m].flat()]); }
   importEdits(data: [number, number[]][]): void {
     this.edits.clear();

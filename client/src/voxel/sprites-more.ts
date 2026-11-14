@@ -1,6 +1,8 @@
 /** Item sprites for the Nether, the End, caves, oceans, crops and netherite. */
 import { def, sprite, from, sh, h } from './textures';
 import { item, TOOLS, HANDLE, LUMP, INGOT, DUST, type Pal } from './sprites';
+import './sprites-weapons';
+import './sprites-animals';
 
 const NETHERITE: Pal = { W: 0x6a5a62, M: 0x4a3f46, m: 0x362e33, k: 0x241e22, D: 0x120e10 };
 for (const [tool, rows] of Object.entries(TOOLS)) item(`netherite_${tool}`, rows, { ...HANDLE, ...NETHERITE });
@@ -135,14 +137,6 @@ item('clock', [
   '..dYYYYYYYYYYd..', '...dYYYYYYYYd...', '....dddddddd....', '................', '................', '................', '................', '................',
 ], { d: 0x6a4a10, Y: 0xe0b030, B: 0x3a8ad8, k: 0x2a2a2a });
 item('fire_charge', LUMP, { W: 0xffe080, M: 0xf08a20, m: 0xc05a10, k: 0x4a2a1a, d: 0x1a0a08 });
-item('crossbow', [
-  '................', '..d..........d..', '..dMd......dMd..', '...dMd....dMd...', '....dMd..dMd....', '.....dMddMd.....', '......dHhd......', '.....dHhhhd.....',
-  '......dHhd......', '......dHhd......', '......dHhd......', '......dHhd......', '.......dd.......', '................', '................', '................',
-], { ...HANDLE, d: 0x281e0b, M: 0x9a9a9a });
-item('trident', [
-  '................', '...........dd...', '..........dMMd..', '.........dMMd...', '......ddMMMd....', '.....dMMMMd.....', '....dMMMMd......', '......dHhd......',
-  '.....dHhd.......', '....dHhd........', '...dHhd.........', '..dHhd..........', '.dHhd...........', '.dhd............', '..d.............', '................',
-], { ...HANDLE, d: 0x1a3a3a, M: 0x5ab8b0 });
 item('wither_skeleton_skull', [
   '................', '................', '....dddddddd....', '...dMMMMMMMMd...', '...dMMMMMMMMd...', '...dMkkMMkkMd...', '...dMkkMMkkMd...', '...dMMMMMMMMd...',
   '...dMMMkkMMMd...', '...dMMkMMkMMd...', '....dddddddd....', '................', '................', '................', '................', '................',

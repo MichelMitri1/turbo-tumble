@@ -23,6 +23,9 @@ import { DartsRoom } from './rooms/DartsRoom';
 import { StickyRoom } from './rooms/StickyRoom';
 import { StarfallRoom } from './rooms/StarfallRoom';
 import { VeloraRoom } from './rooms/VeloraRoom';
+import { BlockhollowRoom } from './rooms/BlockhollowRoom';
+import { realmsHttp } from './blockhollow/realms';
+import { BH_ROOM } from '../../client/src/voxel/net/protocol';
 import { KK_ROOM } from '../../client/src/kittens/net/protocol';
 import { CF_ROOM } from '../../client/src/arena/net/protocol';
 import { RB_ROOM } from '../../client/src/rocket/net/protocol';
@@ -110,13 +113,15 @@ const gzipCache = new Map<string, Buffer>();
 await initPhysics();
 
 const server = new Server({
-  transport: new WebSocketTransport({ pingInterval: 3000, pingMaxRetries: 3 }),
+  transport: new WebSocketTransport({ pingInterval: 3000, pingMaxRetries: 3, maxPayload: 8 * 1024 * 1024 }),
   greet: false,
   express: (app: ExpressLike) => {
     app.get('/health', (_req, res) => {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ ok: true, game: 'turbo-tumble', protocol: PROTOCOL_VERSION, ...(LAN_MODE ? { lan: lanAddresses(), port } : {}) }));
     });
+    // Blockhollow realms: list / create / delete.
+    app.use(realmsHttp);
     if (existsSync(join(dist, 'index.html'))) app.use(serveClient);
   },
 });
@@ -138,6 +143,8 @@ server.define(DT_ROOM, DartsRoom);
 server.define(SJ_ROOM, StickyRoom);
 server.define(SF_ROOM, StarfallRoom);
 server.define(VL_ROOM, VeloraRoom);
+// One room per live realm: everyone joining realm ABC123 lands in the same room.
+server.define(BH_ROOM, BlockhollowRoom).filterBy(['realm']);
 
 const latency = Number(process.env.LATENCY ?? 0);
 if (latency > 0) {

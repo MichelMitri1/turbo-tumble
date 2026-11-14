@@ -13,7 +13,10 @@ export type Box = number[];
 export type Shape = 'none' | 'cube' | 'cross' | 'crop' | 'fluid' | 'torch' | 'boxes';
 export type SoundKind = 'stone' | 'grass' | 'wood' | 'gravel' | 'sand' | 'glass' | 'cloth' | 'snow';
 export type ToolKind = '' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears' | 'sword';
-export type Stack = { id: string; n: number; d?: number };
+/** `d` damage, `e` enchantments (stored ones for books), `r` anvil prior-work penalty, `name` anvil rename. */
+/** `ch`: projectiles loaded in a crossbow (3 with Multishot). */
+/** `mob`: the creature kept in a mob bucket (variant, age, health), as Java's bucket entity data. */
+export type Stack = { id: string; n: number; d?: number; e?: Record<string, number>; r?: number; name?: string; ch?: number; mob?: { variant?: string; grow?: number; hp?: number } };
 
 export interface BlockDef {
   id: number; key: string; name: string;
@@ -152,7 +155,7 @@ add('gold_block', 'Block of Gold', 'gold_block', rock(3, 3));
 add('diamond_block', 'Block of Diamond', 'diamond_block', rock(5, 3));
 add('glowstone', 'Glowstone', 'glowstone', { hardness: 0.3, sound: 'glass', emit: 15 });
 add('wool', 'White Wool', 'wool', { hardness: 0.8, tool: 'shears', sound: 'cloth', flammable: true });
-add('bookshelf', 'Bookshelf', ['oak_planks', 'oak_planks', 'bookshelf'], wood(1.5));
+add('bookshelf', 'Bookshelf', ['oak_planks', 'oak_planks', 'bookshelf'], { ...wood(1.5), drops: () => one('book', 3) });
 add('tnt', 'TNT', ['tnt_top', 'tnt_bottom', 'tnt_side'], { hardness: 0, sound: 'grass' });
 add('crafting_table', 'Crafting Table', ['crafting_table_side', 'crafting_table_side', 'crafting_table_top', 'oak_planks', 'crafting_table_front', 'crafting_table_front'], wood(2.5));
 add('furnace', 'Furnace', ['furnace_top', 'furnace_top', 'furnace_side', 'furnace_front'], {
@@ -288,6 +291,7 @@ export function texOf(d: BlockDef, meta: number, face: number): number {
 export function emitOf(v: number): number {
   const id = v >> 4;
   if (id === B.furnace) return v & 4 ? 13 : 0;
+  if (id === B.campfire) return v & 4 ? 15 : 0;
   return EMIT[id];
 }
 export const boxesOf = (d: BlockDef, meta: number, conn: number): Box[] => (d.boxes ? d.boxes(meta, conn) : [FULL]);

@@ -5,3 +5,4 @@ dist
 smoke-out/
 tools/.scratch/
 client/.cert/
+server/data/

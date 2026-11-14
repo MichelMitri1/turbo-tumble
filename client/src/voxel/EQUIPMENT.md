@@ -25,7 +25,7 @@ Research included Mojang's [Chestplate](https://www.minecraft.net/en-us/article/
 
 Netherite gear and a simplified crafting upgrade were added in the dimension pass; see [PROGRESSION.md](PROGRESSION.md). This does not implement a full smithing interface.
 
-This pass does not add enchanting, dyeing, armor trims, turtle armor, copper armor, banner shields, axe shield-disabling, fish buckets, fishing, pufferfish/tropical fish, spider jockeys or equipment on naturally spawned skeletons. Mob AI/projectile spread and shield visuals are simplified; this should not be described as full Minecraft parity.
+Enchanting was added later; see [ENCHANTING.md](ENCHANTING.md). This pass does not add dyeing, armor trims, turtle armor, copper armor, banner shields, axe shield-disabling, fish buckets, fishing, pufferfish/tropical fish, spider jockeys or equipment on naturally spawned skeletons. Mob AI/projectile spread and shield visuals are simplified; this should not be described as full Minecraft parity.
 
 ## Checks
 
