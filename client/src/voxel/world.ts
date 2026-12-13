@@ -90,6 +90,18 @@ export class World {
     return true;
   }
 
+  /** A passing change that skips lighting, block updates, saving and the network: the frames of a
+   *  disaster that every client draws for itself (a tsunami's wall of water). */
+  setFast(x: number, y: number, z: number, v: number, urgent = true): boolean {
+    if (y < 1 || y >= H) return false;
+    const c = this.chunk(x >> 4, z >> 4);
+    if (!c) return false;
+    const i = (y << 8) | ((z & 15) << 4) | (x & 15);
+    if (c.blocks[i] === v) return false;
+    c.blocks[i] = v; this.touch(c, x & 15, z & 15, urgent);
+    return true;
+  }
+
   /** Install freshly generated data (then re-apply saved edits). */
   provide(cx: number, cz: number, d: ChunkData): Chunk {
     const k = ckey(cx, cz);

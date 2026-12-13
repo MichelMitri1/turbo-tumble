@@ -9,6 +9,7 @@ import { type Slot, same, insert, craftResult, consumeGrid, clone, type Furnace,
 import { EQUIP } from '../equipment';
 import { iconUrl } from '../render/atlas';
 import { LEVEL_NAMES, LEVEL_XP, type Offer } from '../animals';
+import { RecipeBook, countItems, maxTimes, plan, type Entry } from './recipe-book';
 import { ENCHANTS, ENCHANT_IDS, enchantLabel, enchantability, tableOffers, applyOffer, anvil, grind, rarity, levelOf, seeded, type TableOffer } from '../enchant';
 
 type Kind = 'inv' | 'craft' | 'result' | 'input' | 'fuel' | 'output' | 'chest' | 'palette' | 'trash' | 'armor' | 'offhand' | 'ench_item' | 'lapis' | 'anvil_in' | 'anvil_out' | 'grind_in' | 'grind_out' | 'trade_in' | 'trade_out';
@@ -68,6 +69,12 @@ export class Screens {
   private anv: Slot[] = [null, null]; private anvOut: Slot[] = [null]; private anvName = ''; private anvKey = ''; private anvCost = 0; private anvTooExpensive = false;
   private grindIn: Slot[] = [null, null]; private grindOut: Slot[] = [null];
   private chest: Slot[] | null = null;
+  /** The recipe book beside the inventory and crafting table. */
+  readonly book = new RecipeBook({
+    size: () => this.gridSize, have: () => countItems(this.host.inv.slice(0, 36), this.grid),
+    fill: (e, max) => this.fillRecipe(e, max), hover: () => this.place(), slotHtml,
+  });
+  private get bookable(): boolean { return this.open === 'inventory' || this.open === 'crafting'; }
 
   constructor(parent: HTMLElement, private host: ScreenHost) {
     this.root = document.createElement('div'); this.root.className = 'bh-screen'; this.root.hidden = true;
@@ -80,6 +87,8 @@ export class Screens {
       if (target.tagName === 'INPUT') return;
       e.preventDefault();
       (document.activeElement as HTMLElement | null)?.blur?.();
+      if (this.bookable && target.closest('.book-btn')) { this.book.toggle(); this.host.sound('click'); this.build(); return; }
+      if (this.book.click(target, e.shiftKey)) { this.refresh(); return; }
       const row = target.closest<HTMLElement>('.offer');
       if (row) { this.pickOffer(Number(row.dataset.t)); this.refresh(); return; }
       const opt = target.closest<HTMLElement>('.ench-opt');
@@ -94,7 +103,7 @@ export class Screens {
       this.furnaceXp(smelted);
       this.refresh();
     });
-    this.root.addEventListener('wheel', (e) => { if (this.open === 'trade' && this.merchant) { this.tradeScroll = Math.max(0, Math.min(Math.max(0, this.merchant.offers().length - 7), this.tradeScroll + Math.sign(e.deltaY))); this.build(); return; } if (this.open === 'creative') { this.scroll = Math.max(0, Math.min(Math.ceil(this.palette.length / 9) - 5, this.scroll + Math.sign(e.deltaY))); this.build(); } }, { passive: true });
+    this.root.addEventListener('wheel', (e) => { if (this.book.wheel(e.target as HTMLElement, e.deltaY)) return; if (this.open === 'trade' && this.merchant) { this.tradeScroll = Math.max(0, Math.min(Math.max(0, this.merchant.offers().length - 7), this.tradeScroll + Math.sign(e.deltaY))); this.build(); return; } if (this.open === 'creative') { this.scroll = Math.max(0, Math.min(Math.ceil(this.palette.length / 9) - 5, this.scroll + Math.sign(e.deltaY))); this.build(); } }, { passive: true });
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
@@ -123,7 +132,7 @@ export class Screens {
     this.grid.forEach(back); this.grid = [];
     this.ench.forEach(back); this.anv.forEach(back); this.grindIn.forEach(back); this.pay.forEach(back); this.pay = [null, null]; this.tradeOut = [null]; this.merchant = null;
     this.ench = [null, null]; this.anv = [null, null]; this.grindIn = [null, null]; this.anvOut = [null]; this.grindOut = [null];
-    this.open = ''; this.root.hidden = true; this.root.innerHTML = ''; this.hover = null; this.hoverOffer = -1;
+    this.open = ''; this.root.hidden = true; this.root.innerHTML = ''; this.hover = null; this.hoverOffer = -1; this.book.close();
     this.host.changed(); this.host.onClose();
   }
 
@@ -141,10 +150,11 @@ export class Screens {
       extra = '<div class="doll" style="--x:26;--y:8"><canvas width="16" height="32"></canvas></div><div class="arrow" style="--x:134;--y:28"></div>';
       for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) add(this.grid, r * 2 + c, 'craft', 98 + c * 18, 18 + r * 18);
       add(this.result, 0, 'result', 154, 28); playerRows(84);
+      extra += `<div class="book-btn${this.book.open ? ' on' : ''}" style="--x:104;--y:61"></div>`;
       [39, 38, 37, 36].forEach((i, row) => add(inv, i, 'armor', 8, 8 + row * 18)); add(inv, EQUIP.offhand, 'offhand', 77, 62);
     } else if (this.open === 'crafting') {
       title = `<span class="lbl" style="--x:29;--y:6">Crafting</span>${invLabel}`;
-      extra = '<div class="arrow" style="--x:90;--y:35"></div>';
+      extra = `<div class="arrow" style="--x:90;--y:35"></div><div class="book-btn${this.book.open ? ' on' : ''}" style="--x:5;--y:34"></div>`;
       for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) add(this.grid, r * 3 + c, 'craft', 30 + c * 18, 17 + r * 18);
       add(this.result, 0, 'result', 124, 35); playerRows(84);
     } else if (this.open === 'furnace' && this.furnace) {
@@ -193,9 +203,10 @@ export class Screens {
     }
     const w = this.open === 'creative' ? 218 : this.open === 'trade' ? 276 : 176;
     const ghost = (r: Ref): string => r.kind === 'armor' || r.kind === 'offhand' ? `<img class="slot-ghost" alt="" src="${iconUrl(r.kind === 'offhand' ? 'shield' : `iron_${['boots', 'leggings', 'chestplate', 'helmet'][r.i - 36]}`)}">` : r.kind === 'lapis' ? `<img class="slot-ghost" alt="" src="${iconUrl('lapis')}">` : '';
-    this.root.innerHTML = `<div class="panel ${this.open}" style="--w:${w};--h:${h}">${title}${extra}${refs.map((r, i) => `<div class="slot ${r.kind}" data-i="${i}" style="--x:${r.x - 1};--y:${r.y - 1}"><div class="slot-item"></div>${ghost(r)}</div>`).join('')}</div>`;
+    this.root.innerHTML = `${this.bookable ? this.book.html() : ''}<div class="panel ${this.open}" style="--w:${w};--h:${h}">${title}${extra}${refs.map((r, i) => `<div class="slot ${r.kind}" data-i="${i}" style="--x:${r.x - 1};--y:${r.y - 1}"><div class="slot-item"></div>${ghost(r)}</div>`).join('')}</div>`;
     this.root.append(this.cursorEl, this.tip);
-    this.panel = this.root.firstElementChild as HTMLElement;
+    this.panel = this.root.querySelector<HTMLElement>(`.panel.${this.open}`)!;
+    if (this.bookable) this.book.mount(this.root); else this.book.close();
     this.panel.querySelectorAll<HTMLElement>('.slot').forEach((el, i) => {
       refs[i].el = el.firstElementChild as HTMLElement;
       el.addEventListener('mouseenter', () => { this.hover = refs[i]; this.place(); });
@@ -427,8 +438,27 @@ export class Screens {
     for (const r of this.refs) { const html = slotHtml(r.arr[r.i]); if (r.el && r.el.dataset.h !== html) { r.el.innerHTML = html; r.el.dataset.h = html; } }
     const doll = this.panel.querySelector<HTMLCanvasElement>('.doll canvas'); if (doll) drawDoll(doll, this.host.inv);
     this.cursorEl.innerHTML = slotHtml(this.cursor);
+    if (this.bookable) this.book.render();
     this.place();
     this.host.changed();
+  }
+  /** The recipe book asked for a recipe: put the grid back, then lay out its ingredients (`max`: a full stack's worth). */
+  private fillRecipe(e: Entry, max: boolean): void {
+    if (e.kind !== 'craft') return;
+    const inv = this.host.inv;
+    this.grid.forEach((s, i) => { if (!s) return; this.grid[i] = null; const left = insert(inv, s, 0, 36); if (left) this.host.drop({ ...s, n: left }); });
+    const have = countItems(inv.slice(0, 36)), times = max ? maxTimes(e.wants, have) : 1;
+    const { picks, missing } = plan(e.wants, have, times);
+    if (!times || missing.size) return;
+    const size = this.gridSize, cells: number[] = [];
+    if (e.r.rows) e.r.rows.forEach((row, y) => row.forEach((w, x) => { if (w) cells.push(y * size + x); }));
+    else e.r.any!.forEach((_, i) => cells.push(i));
+    picks.forEach((id, k) => {
+      // Take from the main inventory before the hotbar.
+      let need = times;
+      for (let i = 35; i >= 0 && need > 0; i--) { const s = inv[i]; if (!s || s.id !== id || s.e || s.d || s.name) continue; const t = Math.min(need, s.n); s.n -= t; need -= t; if (!s.n) inv[i] = null; }
+      this.grid[cells[k]] = { id, n: times };
+    });
   }
   private refreshTable(): void {
     const item = this.ench[0], xp = this.host.xp?.() ?? { level: 0, seed: 0 }, creative = this.host.creative, lapis = this.ench[1]?.n ?? 0;
@@ -471,7 +501,9 @@ export class Screens {
     this.cursorEl.style.display = this.cursor ? '' : 'none';
     const s = this.hover ? this.hover.arr[this.hover.i] : null;
     let html = '';
+    const bookTip = this.cursor ? '' : this.book.tip(esc);
     if (s && !this.cursor) html = tooltipHtml(s);
+    else if (bookTip) html = bookTip;
     else if (this.hoverTrade >= 0 && !this.cursor && this.merchant) { const o = this.merchant.offers()[this.hoverTrade]; if (o) html = tooltipHtml(o.sell) + (o.uses >= o.max ? '<small class="bad">Out of stock — the villager restocks at work</small>' : ''); }
     else if (this.hoverOffer >= 0 && !this.cursor) {
       const offer = this.offers[this.hoverOffer], o = this.hoverOffer;

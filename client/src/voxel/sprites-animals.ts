@@ -1,6 +1,7 @@
 /** Item sprites for animal drops, foods, horse armor and mob buckets (16×16 rows). */
 import { item, LUMP, HANDLE } from './sprites';
 import { DYES } from './textures-more';
+import { BOAT_WOODS, BOAT_COLORS } from './wood-kinds';
 
 const MEAT = [
   '................', '................', '.......dddd.....', '.....ddWMMMdd...', '....dWMMmMMMMd..', '...dWMmMMMmMMd..', '..dMMMMMmMMMmd..', '..dMmMMMMMMmd...',
@@ -93,3 +94,10 @@ item('campfire', [
   '................', '................', '.......Y........', '......YOY.......', '.....YOROY......', '.....ORRRO......', '....YORRROY.....', '....dORRROd.....',
   '...dHdOOOdHd....', '..dHHHddddHHd...', '..dHhHHHHHhHd...', '..ddddddddddd...', '................', '................', '................', '................',
 ], { d: 0x2a1a0a, H: 0x7a5a2a, h: 0x5a3a1a, O: 0xf09a2a, R: 0xe8501a, Y: 0xfff080 });
+
+// Boats: a hull seen from the side, with a paddle.
+const BOAT = [
+  '................', '................', '................', '..........h.....', '...........h....', '............h...', '.d...........hd.', '.dWd........dWd.',
+  '.dMMddddddddMMd.', '.dMMWWWWWWWWMMd.', '..dMMMMMMMMMMd..', '..dmMMMMMMMMmd..', '...dmmmmmmmmd...', '....dddddddd....', '................', '................',
+];
+for (const w of BOAT_WOODS) { const [W, M, m] = BOAT_COLORS[w]; item(`${w}_boat`, BOAT, { W, M, m, d: 0x2a1a0c, h: 0x684e1e }); }

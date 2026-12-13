@@ -3,7 +3,8 @@ import * as T from 'three';
 import './styles.css';
 import { Renderer, DEFAULTS, type Settings } from './render/renderer';
 import { U } from './render/shaders';
-import { scheduled, kindFor, WEATHER_TEXT, WEATHER_LOOK, type WeatherKind } from './weather';
+import { scheduled, kindFor, FRONT_LIST, WEATHER_TEXT, WEATHER_LOOK, LOCATED, NIGHT_ONLY, type WeatherKind, type Scheduled, type Front } from './weather';
+import { Disasters, weak } from './disasters';
 import { EQUIP } from './equipment';
 import { Particles } from './render/particles';
 import { Hand } from './render/hand';
@@ -26,7 +27,7 @@ import { Sound } from './audio';
 import { Hud } from './ui/hud';
 import { Screens } from './ui/screens';
 import { Menus } from './ui/menus';
-import { B, defs, mk, isWaterlike } from './blocks';
+import { B, defs, mk, isWaterlike, isLeaves } from './blocks';
 import { normalizeInventory } from './equipment';
 import { items, itemName } from './items';
 import { tickFurnace, type BlockEntity } from './inventory';
@@ -37,10 +38,13 @@ import { islandLanding } from './structures-dimensions';
 import { buildPortal } from './portals';
 import { SPAWNER_MOBS, STRUCTURE_MOBS, type Dim, COLD, DRY, BIOMES } from './gen';
 import { Online, type MpGame } from './net/mp';
+import { askAi, expand, frameFor, Builder, type AiPlan, type Frame } from './ai-build';
+import { Plates } from './plates';
 import { profile, remember } from './net/realms-api';
 import type { PlayerSave } from './net/protocol';
 
 const q = new URLSearchParams(location.search);
+const plates = new Plates();
 /** Loot enchanting: books always carry a random enchantment; some structures enchant their gear. */
 function enchantLoot(table: string, s: NonNullable<import('./inventory').Slot>, r: () => number): NonNullable<import('./inventory').Slot> {
   if (s.id === 'enchanted_book') return enchantRandomly(r, { id: 'book', n: 1 });
@@ -90,19 +94,40 @@ function boot(): void {
   let thunder = false, thunderTimer = 12000 + Math.random() * 168000;
   const thundering = (): boolean => settings.wxThunder && world.dim === 'overworld' && raining && thunder && rain > 0.6;
   // Severe weather (see weather.ts): what's happening where the player stands, refreshed every tick.
-  const WX_SWITCH: Record<WeatherKind, keyof Settings> = { sandstorm: 'wxSandstorm', hurricane: 'wxHurricane', hail: 'wxHail', blizzard: 'wxBlizzard', fog: 'wxFog', quake: 'wxQuake', meteors: 'wxMeteors' };
+  const WX_SWITCH: Record<WeatherKind, keyof Settings> = { sandstorm: 'wxSandstorm', hurricane: 'wxHurricane', hail: 'wxHail', blizzard: 'wxBlizzard', fog: 'wxFog', quake: 'wxQuake', meteors: 'wxMeteors',
+    tornado: 'wxTornado', volcano: 'wxVolcano', flood: 'wxFlood', sinkhole: 'wxSinkhole', avalanche: 'wxAvalanche', landslide: 'wxAvalanche', wildfire: 'wxWildfire', heatwave: 'wxHeatwave', acid: 'wxAcid', locusts: 'wxLocusts', lightning: 'wxLightning', bloodmoon: 'wxBloodMoon', eclipse: 'wxEclipse', aurora: 'wxAurora' };
   let wx: { kind: WeatherKind; k: number; wind: [number, number] } | null = null, wxSeen = '', exposure = 0;
   /** Test hook: force a kind of weather (null: back to the schedule). */
-  let wxForce: WeatherKind | null = null;
+  let wxForce: WeatherKind | null = null, wxForceAt = 0, wxSched: Scheduled | null = null;
   function forecast(): typeof wx {
+    wxSched = null;
     if (world.dim !== 'overworld') return null;
-    if (wxForce) return { kind: wxForce, k: 1, wind: [0.8, 0.6] };
-    const s = scheduled(world.seed, ticks);
+    if (wxForce) { const age = ticks - wxForceAt; wxSched = { front: wxForce as Front, k: Math.min(1, age / 40), wind: [0.8, 0.6], age, dur: 520, slot: -1 }; return { kind: wxForce, k: 1, wind: [0.8, 0.6] }; }
+    // Pick only among the disasters switched on (as they'd be here: a storm is a sandstorm in the desert).
+    const biome = world.gen.column(Math.floor(player.body.x), Math.floor(player.body.z)).biome, dry = DRY.has(biome), cold = COLD.has(biome);
+    const on = (f: Front): boolean => { const k = kindFor(f, dry, cold); return !!k && !!settings[WX_SWITCH[k]]; };
+    const s = scheduled(world.seed, ticks, on, FRONT_LIST.filter(on).join());
     if (!s) return null;
-    const biome = world.gen.column(Math.floor(player.body.x), Math.floor(player.body.z)).biome, kind = kindFor(s.front, DRY.has(biome), COLD.has(biome));
-    if (!kind || !settings[WX_SWITCH[kind]] || (kind === 'meteors' && (!isNight() || raining))) return null;
+    const kind = kindFor(s.front, dry, cold);
+    if (!kind || !settings[WX_SWITCH[kind]] || (NIGHT_ONLY.has(kind) && !isNight()) || (kind === 'meteors' && raining)) return null;
+    wxSched = s;
     return { kind, k: s.k, wind: s.wind };
   }
+  const disasters = new Disasters({
+    get world() { return world; }, get ents() { return ents; }, get player() { return player; }, particles, sound, r,
+    me: () => mp?.sid ?? '', authority: () => !mp || mp.authority,
+    get send() { return mp ? (m: Parameters<NonNullable<Online['site']>>[0]) => mp!.site(m) : undefined; },
+    strike: (x, z) => { if (!world.ready(x, z)) return; let y = H - 2; while (y > 1 && world.get(x, y - 1, z) === 0) y--; ents.add(new Lightning(ents, x + 0.5, y, z + 0.5)); },
+    raining: () => raining, actionbar: (t, sec) => hud.actionbar(t, sec),
+    keep: (x, y, z) => blockEntities.has(`${x},${y},${z}`), explode: (x, y, z, p) => sim.explode(x, y, z, p, false), fling,
+  });
+  /** A block torn loose and hurled: it flies, hits whoever is in the way and lands as a block. */
+  function fling(x: number, y: number, z: number, v: number, vx: number, vy: number, vz: number): boolean {
+    if (!v || ents.list.reduce((n, e) => n + (e instanceof FallingBlock ? 1 : 0), 0) > 220) return false;
+    const f = new FallingBlock(ents.h, v, Math.floor(x), y, Math.floor(z)); f.body.vx = vx; f.body.vy = vy; f.body.vz = vz; f.thrown = true; ents.add(f); return true;
+  }
+  /** Meteorites on their way down: start, end, launch tick and flight time. */
+  let falling: number[][] = [];
   /** Where the player is while asleep (on the bed) and where they lay down from. */
   let sleepBed: [number, number, number] | null = null, sleepFrom: [number, number, number] | null = null;
   let pendingSave: SaveData | undefined, paused = false, hudHidden = false, debug = false, sleeping = 0, deathMsg = '';
@@ -117,7 +142,7 @@ function boot(): void {
   const input: Input = { keys: new Set(), left: false, right: false, leftHit: false, rightHit: false };
   const dayTime = (): number => ((ticks % 24000) + 24000) % 24000;
   const rainAt = (x: number, y: number, z: number): boolean => settings.wxRain && world.dim === 'overworld' && raining && !DRY.has(world.gen.column(Math.floor(x), Math.floor(z)).biome) && !COLD.has(world.gen.column(Math.floor(x), Math.floor(z)).biome) && y <= 100;
-  const isNight = (): boolean => { if(world.dim!=='overworld')return true; const t = dayTime(); return t > 12540 && t < 23460; };
+  const isNight = (): boolean => { if(world.dim!=='overworld')return true; const t = dayTime(); return (t > 12540 && t < 23460) || (wx?.kind === 'eclipse' && wx.k > 0.5); };
 
   const screens = new Screens(root, {
     get inv() { return player.inv; }, get creative() { return player.creative; },
@@ -151,6 +176,14 @@ function boot(): void {
     teleportToLastDeath: () => { if (player.lastDeath) teleportToPoint(player.lastDeath, 'Returned to your last death location'); },
     teleportToSpawn: () => teleportToSpawn(),
     get online() { return mp ? { code: mp.welcome.realm.id, lan: mp.lan } : null; },
+    players: () => mp?.players() ?? [],
+    teleportToPlayer: (sid: string) => {
+      const t = mp?.locate(sid);
+      if (!t) { hud.actionbar('Can\'t find them right now', 4); menus.toPlayer(); return; }
+      const from = world.dim, at = [player.body.x, player.body.y, player.body.z].join();
+      teleportToPoint({ dim: t.dim, pos: t.pos }, `Teleported to ${t.name}`, true);
+      if (world.dim !== from || [player.body.x, player.body.y, player.body.z].join() !== at) mp?.announce(`teleported to ${t.name}`);
+    },
     quit: () => { void save(); if (mp) { const m = mp; mp = null; void m.leave(); } state = 'title'; paused = false; hud.el.hidden = true; ents?.clear(); books.clear(); particles.clear(); r.setTarget(0, 0, 0, null, -1); r.fx.set(0, 0.5, 0, 0); setWorld(new World('title-screen')); menus.title(); },
     respawn: (atDeath) => {
       const back = atDeath ? player.lastDeath : null, [x, y, z] = respawnPoint();
@@ -176,7 +209,7 @@ function boot(): void {
     died: (cause) => {
       const b = player.body; player.lastDeath = { dim: world.dim, pos: [b.x, b.y, b.z] };
       const slain: Record<string, string> = { zombie: 'Zombie', spider: 'Spider', cave_spider: 'Cave Spider', enderman: 'Enderman', piglin: 'Piglin', zombified_piglin: 'Zombified Piglin', wither_skeleton: 'Wither Skeleton', vindicator: 'Vindicator', silverfish: 'Silverfish', magma_cube: 'Magma Cube', creeper: 'Creeper', drowned: 'Drowned' };
-      deathMsg = ({ fall: 'You fell from a high place', drown: 'You drowned', lava: 'You tried to swim in lava', explosion: 'You blew up', anvil: 'You were squashed by a falling anvil', cactus: 'You were pricked to death', skeleton:'You were shot by a Skeleton', blaze: 'You were fireballed by Blaze', dragon: 'You were slain by Ender Dragon', pearl: 'You hit the ground too hard', fire: 'You burned to death', magma: 'You discovered the floor was lava', starve: 'You starved to death', suffocate: 'You suffocated in a wall', void: 'You fell out of the world', lightning: 'You were struck by lightning', hail: 'You were pelted to death by hail', trident: 'You were impaled by Drowned' } as Record<string, string>)[cause] ?? (slain[cause] ? `You were slain by ${slain[cause]}` : 'You died');
+      deathMsg = ({ fall: 'You fell from a high place', drown: 'You drowned', lava: 'You tried to swim in lava', explosion: 'You blew up', anvil: 'You were squashed by a falling anvil', cactus: 'You were pricked to death', skeleton:'You were shot by a Skeleton', blaze: 'You were fireballed by Blaze', dragon: 'You were slain by Ender Dragon', pearl: 'You hit the ground too hard', fire: 'You burned to death', magma: 'You discovered the floor was lava', starve: 'You starved to death', suffocate: 'You suffocated in a wall', void: 'You fell out of the world', lightning: 'You were struck by lightning', debris: 'You were hit by flying debris', tornado: 'You were torn apart by a tornado', heat: 'You died of heatstroke', locusts: 'You were eaten by locusts', quake: 'You were crushed in an earthquake', freeze: 'You froze to death in a blizzard', sandstorm: 'You were flayed by a sandstorm', hurricane: 'You were killed by hurricane debris', hail: 'You were pelted to death by hail', volcano: 'You were hit by a lava bomb', acid: 'You dissolved in acid rain', avalanche: 'You were buried by an avalanche', landslide: 'You were buried in a landslide', wave: 'You were swept away by a tsunami', trident: 'You were impaled by Drowned' } as Record<string, string>)[cause] ?? (slain[cause] ? `You were slain by ${slain[cause]}` : 'You died');
       const by = /^(player|arrow):(.+)$/.exec(cause); if (by) deathMsg = by[1] === 'arrow' ? `You were shot by ${by[2]}` : `You were slain by ${by[2]}`;
       mp?.died(deathMsg);
       paused = true; screens.close(); if (document.pointerLockElement) document.exitPointerLock(); menus.death(deathMsg);
@@ -198,7 +231,7 @@ function boot(): void {
   }
 
   /** Menu travel keeps inventory, health and XP; unlike respawning it only moves the player. */
-  function teleportToPoint(point: SavedLocation, message: string): void {
+  function teleportToPoint(point: SavedLocation, message: string, toGround = false): void {
     if (state !== 'playing' || !player.alive) return;
     const origin = { dim: world.dim, pos: [player.body.x, player.body.y, player.body.z] as [number, number, number] };
     player.dismount();
@@ -218,6 +251,8 @@ function boot(): void {
       if (world.dim !== origin.dim) switchDimension(origin.dim);
       b.set(...origin.pos); hud.actionbar('That destination is obstructed', 4); menus.pause(); return;
     }
+    // Next to someone flying high: land on the ground under them, not in the air.
+    if (toGround && !player.creative) { const [lx, , lz] = landing, fx = Math.floor(lx), fz = Math.floor(lz); let y = Math.floor(landing[1]); const stop = Math.max(1, y - 80); while (y > stop && !defs[world.id(fx, y - 1, fz)].solid && !isWaterlike(world.id(fx, y - 1, fz)) && world.id(fx, y - 1, fz) !== B.lava) y--; if (y > stop) landing[1] = y; }
     b.set(...landing); b.vx = b.vy = b.vz = b.fallDist = 0; b.h = 1.8;
     b.onGround = b.collidedH = b.inWater = b.inLava = b.onLadder = false;
     player.sprinting = player.swimming = player.sneaking = false;
@@ -243,7 +278,7 @@ function boot(): void {
       ...ents.list.filter((e):e is ThrownTrident=>e instanceof ThrownTrident&&!e.dead&&e.fromPlayer&&!e.creative).map(e=>({stack:{...e.stack},pos:[e.body.x,Math.max(e.body.y,1),e.body.z],velocity:[0,0,0],age:0,delay:0}))],mobs:ents.mobs.filter(m=>!m.dead&&m.hp>0&&m.kind!=='ender_dragon').map(m=>{const x=saveCreature(m);return {kind:m.kind,pos:[m.body.x,m.body.y,m.body.z],hp:m.hp,...(m.held?{held:m.held}:{}),...(Object.keys(x).length?{x}:{})};}),decor:saveHanging(ents)};
   }
   function installRuntime(): void {
-    const host: EntityHost = { rainAt, time: () => ticks, ...(mp ? { net: mp.net, focusFor: (e) => mp?.focusFor(e) } : {}), mobs: () => ents.mobs, all: () => ents.list, xp: (x, y, z, n) => ents.xp(x, y, z, n), get world() { return world; }, get sim() { return sim; }, r, particles, sound, get player() { return mp?.focus ?? player; }, get dragon(){return dragon;}, gateway:useGateway, isNight,shoot:(...args)=>ents.shoot(...args),
+    const host: EntityHost = { rainAt, time: () => ticks, ...(mp ? { net: mp.net, focusFor: (e) => mp?.focusFor(e) } : {}), mobs: () => ents.mobs, all: () => ents.list, xp: (x, y, z, n) => ents.xp(x, y, z, n), get world() { return world; }, get sim() { return sim; }, r, particles, sound, get player() { return mp?.focus ?? player; }, get dragon(){return dragon;}, gateway:useGateway, isNight, surge: () => !wx || wx.k < 0.3 ? 0 : wx.kind === 'bloodmoon' ? 2 : wx.kind === 'eclipse' || wx.kind === 'fog' ? 1 : 0, shoot:(...args)=>ents.shoot(...args),
       thundering, flash: () => { lightning = 1; },
       strike: (x, y, z) => { ents.add(new Lightning(ents, x, y, z)); },
       spawn: (m) => { ents.add(m); },
@@ -264,7 +299,7 @@ function boot(): void {
         for (const e of ents.list) e.onBlockChange?.(host, x, y, z);
       },
     });
-    ents = new Entities(host);
+    ents = new Entities(host); plates.reset();
     spawnerTimers.clear();
     if (!mp) for(const m of dimensions[world.dim]?.mobs??[]){const mob=new Mob(host,m.kind as MobKind,m.pos[0],m.pos[1],m.pos[2]);loadCreature(mob,host,m.x);mob.hp=m.hp;if(m.kind==='drowned')mob.hold(host,m.held??null);ents.add(mob);}
     loadHanging(ents, dimensions[world.dim]?.decor);
@@ -284,8 +319,6 @@ function boot(): void {
     if(runs&&world.dim==='end'&&!dragon.defeated&&Math.hypot(p.x,p.z)<220&&!ents.mobs.some(m=>m.kind==='ender_dragon')){const boss=new Mob(ents.h,'ender_dragon',0,86,0);boss.hp=dragon.hp;if(boss.hp<=0)boss.deathTime=1;ents.add(boss);}
     if(dragon.defeated&&!announcedVictory){announcedVictory=true;hud.actionbar('The dragon has fallen! The return portal and outer-island gateway are open.',12);void save();}
     hud.boss(world.dim==='end'&&!dragon.defeated?'Ender Dragon':null,dragon.hp/200);
-    const x=Math.floor(p.x),y=Math.floor(p.y),z=Math.floor(p.z);
-    if(world.id(x,y,z)===B.stone_pressure_plate){for(let dx=-3;dx<=3;dx++)for(let dz=-3;dz<=3;dz++)for(let dy=-3;dy<=0;dy++)if(world.id(x+dx,y+dy,z+dz)===B.tnt){world.set(x+dx,y+dy,z+dz,0);sim.hooks.primeTnt(x+dx,y+dy,z+dz,10);}}
     if(ticks%20!==0||!runs)return;
     for(const c of world.chunks.values()){
       if(!c.lit||Math.abs(c.cx*16+8-p.x)>32||Math.abs(c.cz*16+8-p.z)>32)continue;
@@ -405,15 +438,73 @@ function boot(): void {
     r, particles, sound, hud, screens, root,
     clock: (t, rn, th) => { if (Math.abs(t - ticks) > 20) ticks = t; raining = rn; thunder = th; weatherTimer = thunderTimer = 1e9; },
     morning: (t) => { ticks = t; raining = false; if (sleeping > 0) { wake(); player.health = Math.min(20, player.health + 2); hud.actionbar('Good morning'); } },
-    blastPlayer, playerSave,
+    blastPlayer, playerSave, site: (from, m) => disasters.heard(from, m), gone: (sid) => disasters.drop(sid),
     closed: (reason) => {
       if (!mp) return;
       mp = null; state = 'title'; paused = false; hud.el.hidden = true; screens.close(); ents?.clear(); books.clear(); particles.clear();
       if (document.pointerLockElement) document.exitPointerLock();
       r.setTarget(0, 0, 0, null, -1); r.fx.set(0, 0.5, 0, 0); setWorld(new World('title-screen')); menus.realms(reason);
     },
-    releaseMouse: () => releaseMouse(), lock: () => lock(),
+    releaseMouse: () => releaseMouse(), lock: () => lock(), command: (t) => command(t),
   };
+  // ── Chat commands (/ai) ─────────────────────────────────────────────────────────────────────────
+  // Realms have their own chat; single-player gets this one (T, / or Enter).
+  const escHtml = (t: string): string => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  const chat = (() => {
+    const el = document.createElement('div'); el.className = 'bh-chat';
+    el.innerHTML = '<div class="log"></div><input maxlength="600" spellcheck="false" autocomplete="off" hidden>';
+    const log = el.querySelector<HTMLElement>('.log')!, inp = el.querySelector('input')!, lines: { el: HTMLElement; t: number }[] = [];
+    let isOpen = false;
+    const close = (): void => { if (!isOpen) return; isOpen = false; inp.blur(); inp.hidden = true; el.classList.remove('open'); for (const l of lines) l.t = performance.now() - 5000; lock(); };
+    inp.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { const t = inp.value.trim(); close(); if (t && !command(t)) line(t.startsWith('/') ? '<span class="sys">Unknown command. Try /ai build a small oak cabin</span>' : `&lt;${escHtml(profile().name)}&gt; ${escHtml(t)}`); }
+      else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    });
+    const line = (html: string): void => {
+      const d = document.createElement('div'); d.innerHTML = html; log.append(d); lines.push({ el: d, t: performance.now() });
+      while (lines.length > 60) lines.shift()!.el.remove();
+      log.scrollTop = log.scrollHeight;
+    };
+    return {
+      el, line, get open() { return isOpen; },
+      show(prefix: string): void { if (isOpen) return; isOpen = true; releaseMouse(); el.classList.add('open'); inp.hidden = false; inp.value = prefix; setTimeout(() => inp.focus(), 0); for (const l of lines) l.el.classList.remove('fade'); },
+      fade(): void { for (const l of lines) if (!isOpen && performance.now() - l.t > 10000) l.el.classList.add('fade'); },
+    };
+  })();
+  root.append(chat.el);
+  const say = (html: string): void => { if (mp) mp.print(html); else chat.line(html); };
+  const builder = new Builder(() => world, (x, y, z, v, k) => { if (v) { particles.blockHit(x + 0.5, y + 0.5, z + 0.5, v, 2, 0.3); if (k % 48 === 0) sound.block(defs[v >> 4].sound, 'place', x, y, z); } });
+  let aiBusy = false, aiUndo: Map<string, number> | null = null;
+  /** Build a plan in the given frame (also used by tests); returns how many blocks it changes. */
+  function aiApply(plan: AiPlan, f: Frame): number {
+    const { cells, unknown, clipped } = expand(plan, f);
+    aiUndo = new Map([...cells.keys()].map((k) => { const [x, y, z] = k.split(',').map(Number); return [k, world.get(x, y, z)]; }));
+    const n = builder.start(cells, f.origin);
+    if (plan.say) say(`<span class="ai">[AI] ${escHtml(plan.say)}</span>`);
+    if (n) say(`<span class="sys">Building ${n.toLocaleString()} blocks… (/ai undo to take it back)</span>`);
+    if (unknown.size) say(`<span class="sys">Skipped unknown blocks: ${escHtml([...unknown].slice(0, 6).join(', '))}</span>`);
+    if (clipped) say('<span class="sys">Part of it was out of range and left out.</span>');
+    return n;
+  }
+  function command(t: string): boolean {
+    const m = /^\/ai(?:\s+([\s\S]*))?$/i.exec(t.trim());
+    if (!m) return false;
+    const q = (m[1] ?? '').trim(), low = q.toLowerCase();
+    if (!q || low === 'help') { say('<span class="sys">/ai &lt;what to build&gt; — e.g. /ai build a two-storey spruce house with a balcony. Also /ai undo and /ai stop.</span>'); return true; }
+    if (low === 'stop') { builder.cancel(); say('<span class="sys">Stopped building.</span>'); return true; }
+    if (low === 'undo') { if (!aiUndo) say('<span class="sys">Nothing to undo.</span>'); else { builder.cancel(); const n = builder.start(aiUndo, [Math.floor(player.body.x), 0, Math.floor(player.body.z)]); aiUndo = null; say(`<span class="sys">Undoing the last build (${n.toLocaleString()} blocks).</span>`); } return true; }
+    if (aiBusy) { say('<span class="sys">Still working on your last request…</span>'); return true; }
+    if (!player?.alive) return true;
+    const b = player.body, f = frameFor(world, b.x, b.y, b.z, player.yaw), w0 = world;
+    const biome = world.dim === 'overworld' ? BIOMES[world.gen.column(Math.floor(b.x), Math.floor(b.z)).biome] ?? '' : '';
+    aiBusy = true; say(`<span class="sys">The AI is planning “${escHtml(q.slice(0, 80))}”…</span>`); mp?.announce(`asked the AI: ${q.slice(0, 120)}`);
+    askAi(q, f, world, `Dimension: ${world.dim}${biome ? `, biome: ${biome}` : ''}. Time: ${isNight() ? 'night' : 'day'}.`)
+      .then((plan) => { if (world !== w0) return; if (!plan.ops.length && !plan.say) say('<span class="sys">The AI had nothing to build.</span>'); else aiApply(plan, f); })
+      .catch((e: unknown) => say(`<span class="sys">AI: ${escHtml(e instanceof Error ? e.message : String(e))}</span>`))
+      .finally(() => { aiBusy = false; });
+    return true;
+  }
   function captureSave(): SaveData {
     const b = player.body;
     snapshotDimension();
@@ -486,7 +577,7 @@ function boot(): void {
       else if (!e.repeat) screens.key(e);
       return;
     }
-    if (paused) { if (e.code === 'Escape' && menus.current === 'pause') lock(); return; }
+    if (paused) { if (e.code === 'Escape' && menus.current === 'pause') lock(); else if (e.code === 'Escape' && menus.current === 'to-player') menus.pause(); return; }
     if (e.repeat) return;
     if (e.code === 'Escape') { pause(); return; }
     if (e.code === 'KeyE' && player.alive) { screens.show(player.creative ? 'creative' : 'inventory'); return; }
@@ -494,6 +585,7 @@ function boot(): void {
     if (e.code === 'KeyF' && active()) {player.swapHands();return;}
     if (e.code === 'KeyQ' && active()) { player.toss(e.ctrlKey); return; }
     if (mp && (e.code === 'KeyT' || e.code === 'Slash' || e.code === 'Enter')) { e.preventDefault(); mp.openChat(e.code === 'Slash' ? '/' : ''); return; }
+    if (!mp && (e.code === 'KeyT' || e.code === 'Slash' || e.code === 'Enter')) { e.preventDefault(); input.keys.clear(); chat.show(e.code === 'Slash' ? '/' : ''); return; }
     if (mp && e.code === 'Tab') { mp.showTab(true); return; }
     input.keys.add(e.code);
   });
@@ -515,7 +607,7 @@ function boot(): void {
     player.tick(input, active());
     sim.skyDarken = Math.round(11 * (1 - r.dayLight) + rain * 3);
     sim.tick(b.x, b.z);
-    ents.tick();tickProgression();mp?.tick();
+    ents.tick();tickProgression();if(!mp||mp.authority)plates.tick({ents,players:mp?mp.net.players():player.alive?[player.body]:[],tick:ticks});mp?.tick(); builder.tick(); if (ticks % 20 === 0) chat.fade();
     for (const [key, be] of blockEntities) {
       if (mp && !mp.ticksBe(key)) continue;
       if (be.type === 'campfire') {
@@ -550,23 +642,105 @@ function boot(): void {
     }
     // Severe weather: wind that shoves you about in the open, hail on a bare head, the ground shaking.
     wx = forecast();
+    sim.drought = wx?.kind === 'heatwave';
+    sim.fixed ??= (x, y, z) => disasters.fixed(x, y, z);
+    disasters.tick(wx, wxSched);
     if (!wx) wxSeen = '';
     else {
-      if (wxSeen !== wx.kind) { wxSeen = wx.kind; hud.actionbar(WEATHER_TEXT[wx.kind], 5); }
+      if (wxSeen !== wx.kind) { wxSeen = wx.kind; hud.actionbar(disasters.text(wx.kind) ?? WEATHER_TEXT[wx.kind], 6); }
       const k = wx.k, open = world.sky(Math.floor(b.x), Math.floor(Math.min(H - 1, b.y + 1.7)), Math.floor(b.z)) === 15, moved = player.alive && !player.creative && !sleeping;
+      /** Somewhere near you: the top block of a random column. */
+      const nearby = (r: number): [number, number, number] | null => { const x = Math.floor(b.x + (Math.random() - 0.5) * 2 * r), z = Math.floor(b.z + (Math.random() - 0.5) * 2 * r); if (!world.ready(x, z)) return null; let y = Math.min(H - 2, world.gen.column(x, z).h + 24); while (y > 1 && world.get(x, y, z) === 0) y--; return [x, y, z]; };
+      const keep = (x: number, y: number, z: number): boolean => blockEntities.has(`${x},${y},${z}`);
+      const flimsy = (id: number): boolean => isLeaves(id) || defs[id].shape === 'cross' || defs[id].shape === 'crop' || id === B.glass || id === B.glass_pane || id === B.snow;
       if (wx.kind === 'hurricane' || wx.kind === 'sandstorm' || wx.kind === 'blizzard') {
-        if (open && moved) { const push = (wx.kind === 'hurricane' ? 0.016 : 0.007) * k * (0.6 + 0.4 * Math.sin(ticks * 0.07)); b.vx += wx.wind[0] * push; b.vz += wx.wind[1] * push; }
-        if (ticks % 45 === 0) sound.play(wx.kind === 'hurricane' ? 'wind_howl' : 'wind_gust', undefined, undefined, undefined, k * (open ? 1 : 0.35), 0.8 + Math.random() * 0.4);
-        // A hurricane's own lightning: sheet flashes in the cloud (no bolts — those are the thunderstorm's).
-        if (wx.kind === 'hurricane' && k > 0.5 && Math.random() < 0.005) { lightning = 1; setTimeout(() => sound.play('thunder', undefined, undefined, undefined, 0.7), 300 + Math.random() * 1600); }
+        if (open && moved) {
+          const push = (wx.kind === 'hurricane' ? 0.045 : 0.022) * k * (0.6 + 0.4 * Math.sin(ticks * 0.07)); b.vx += wx.wind[0] * push; b.vz += wx.wind[1] * push;
+          // Flying debris, sand that flays the skin, cold that cuts to the bone.
+          if (k > 0.5 && ticks % (wx.kind === 'hurricane' ? 60 : 90) === 0) player.hurt(1, b.x - wx.wind[0], b.z - wx.wind[1], wx.kind === 'blizzard' ? 'freeze' : wx.kind === 'sandstorm' ? 'sandstorm' : 'hurricane');
+          if (wx.kind === 'blizzard' && k > 0.5) player.exhaust(0.02);
+        }
+        if (ticks % 45 === 0) sound.play(wx.kind === 'hurricane' ? 'wind_howl' : 'wind_gust', undefined, undefined, undefined, k * (open ? 1.3 : 0.45), 0.8 + Math.random() * 0.4);
+        // A hurricane strips the trees and smashes the windows, and throws down bolts of its own.
+        if (wx.kind === 'hurricane' && k > 0.4 && ticks % 2 === 0) for (let i = 0; i < 3; i++) {
+          const c = nearby(26); if (!c) continue; const [x, y, z] = c, v = world.get(x, y, z), id = v >> 4;
+          if (!flimsy(id) || keep(x, y, z) || world.sky(x, y + 1, z) < 15) continue;
+          world.set(x, y, z, 0); particles.chunk(x + 0.5, y + 0.5, z + 0.5, v, wx.wind[0] * 14, 3 + Math.random() * 4, wx.wind[1] * 14, 2, 0.35, 6);
+        }
+        // Gusts that pick you up off your feet and throw you.
+        if (wx.kind === 'hurricane' && open && moved && k > 0.5 && Math.random() < 0.012) { b.vy = 0.9 + Math.random() * 0.5; b.vx += wx.wind[0] * (0.8 + Math.random() * 0.6); b.vz += wx.wind[1] * (0.8 + Math.random() * 0.6); sound.play('wind_howl', undefined, undefined, undefined, 1.2, 1.3); }
+        if (wx.kind === 'hurricane' && k > 0.5 && ticks % 5 === 0) for (const m of ents.mobs) if (!m.puppet && Math.random() < 0.02 && world.sky(Math.floor(m.body.x), Math.floor(m.body.y + 1), Math.floor(m.body.z)) === 15) { m.body.vy = 0.9; m.body.vx += wx.wind[0]; m.body.vz += wx.wind[1]; }
+        // Roofs, walls and trees torn apart and the pieces flung down the wind.
+        if (wx.kind === 'hurricane' && k > 0.5 && ticks % 3 === 0) {
+          const c = nearby(30);
+          if (c) { const [x, y, z] = c, v = world.get(x, y, z), id = v >> 4; if (weak(id) && !keep(x, y, z) && world.sky(x, y + 1, z) === 15 && id !== B.dirt && id !== B.grass && id !== B.sand && id !== B.gravel && id !== B.coarse_dirt && !flimsy(id)) { world.set(x, y, z, 0); fling(x, y + 1, z, v, wx.wind[0] * (0.9 + Math.random() * 0.6), 0.6 + Math.random() * 0.5, wx.wind[1] * (0.9 + Math.random() * 0.6)); } }
+        }
+        if (wx.kind === 'hurricane' && k > 0.5 && Math.random() < 0.006) { lightning = 1; setTimeout(() => sound.play('thunder', undefined, undefined, undefined, 0.7), 300 + Math.random() * 1600); }
+        if (wx.kind === 'hurricane' && k > 0.5 && Math.random() < 0.012 && (!mp || mp.authority)) { const c = nearby(50); if (c) ents.add(new Lightning(ents, c[0] + 0.5, c[1] + 1, c[2] + 0.5)); }
       } else if (wx.kind === 'hail') {
-        if (ticks % 6 === 0) sound.play('hail', undefined, undefined, undefined, k * (open ? 0.7 : 0.25), 0.8 + Math.random() * 0.5);
-        if (open && moved && k > 0.4 && ticks % 40 === 0 && !player.inv[EQUIP.helmet]) player.hurt(1, undefined, undefined, 'hail');
+        if (ticks % 5 === 0) sound.play('hail', undefined, undefined, undefined, k * (open ? 0.9 : 0.3), 0.8 + Math.random() * 0.5);
+        // Stones the size of fists: they hurt even through a helmet.
+        if (open && moved && k > 0.4 && ticks % (player.inv[EQUIP.helmet] ? 40 : 25) === 0) player.hurt(player.inv[EQUIP.helmet] ? 1 : 2, undefined, undefined, 'hail');
+        if (k > 0.4 && ticks % 3 === 0) for (let i = 0; i < 3; i++) {
+          const c = nearby(24); if (!c) continue; const [x, y, z] = c, v = world.get(x, y, z), id = v >> 4;
+          if (!flimsy(id) || keep(x, y, z) || world.sky(x, y + 1, z) < 15) continue;
+          world.set(x, y, z, 0); particles.blockHit(x + 0.5, y + 0.5, z + 0.5, v, 6, 0.5);
+        }
       } else if (wx.kind === 'quake') {
-        if (ticks % 28 === 0) sound.play('quake', undefined, undefined, undefined, 0.4 + k * 0.7, 0.85 + Math.random() * 0.3);
-        if (b.onGround && moved) { b.vx += (Math.random() - 0.5) * 0.07 * k; b.vz += (Math.random() - 0.5) * 0.07 * k; }
+        if (ticks % 20 === 0) sound.play('quake', undefined, undefined, undefined, 0.6 + k * 0.9, 0.85 + Math.random() * 0.3);
+        if (ticks % 37 === 0) sound.play('rockslide', undefined, undefined, undefined, 0.5 + k * 0.6);
+        if (b.onGround && moved) { b.vx += (Math.random() - 0.5) * 0.22 * k; b.vz += (Math.random() - 0.5) * 0.22 * k; if (Math.random() < 0.05 * k) b.vy = 0.3; }
+        // Falling rubble.
+        if (moved && k > 0.6 && ticks % 50 === 0) player.hurt(1, undefined, undefined, 'quake');
+        if (k > 0.3) {
+          // Trees and buildings come down…
+          for (let i = 0; i < 4; i++) {
+            const c = nearby(30); if (!c) continue; const [x, y, z] = c, v = world.get(x, y, z), id = v >> 4;
+            if (!weak(id) || keep(x, y, z) || id === B.dirt || id === B.grass || id === B.sand || id === B.gravel || id === B.coarse_dirt) continue;
+            world.set(x, y, z, 0);
+            if (isLeaves(id) || !fling(x, y, z, v, (Math.random() - 0.5) * 0.4, 0.4, (Math.random() - 0.5) * 0.4)) particles.chunk(x + 0.5, y + 0.5, z + 0.5, v, (Math.random() - 0.5) * 4, 2, (Math.random() - 0.5) * 4, 2, 0.4, 14, true);
+          }
+          // …and the earth splits open in long, deep fissures.
+          if (ticks % 45 === 0) {
+            const a = Math.random() * Math.PI * 2, d = 4 + Math.random() * 24, len = 10 + Math.random() * 12, dx = Math.cos(a + 1.6 + Math.random()), dz = Math.sin(a + 1.6 + Math.random());
+            const sx = b.x + Math.cos(a) * d - dx * len / 2, sz = b.z + Math.sin(a) * d - dz * len / 2, deep = 5 + Math.floor(Math.random() * 6);
+            for (let t = 0; t <= len; t += 0.5) for (let o = -1; o <= (t > 2 && t < len - 2 ? 1 : 0); o++) {
+              const x = Math.floor(sx + dx * t - dz * o * 0.7), z = Math.floor(sz + dz * t + dx * o * 0.7); if (!world.ready(x, z)) continue;
+              let y = Math.min(H - 2, world.gen.column(x, z).h + 24); while (y > 1 && world.get(x, y, z) === 0) y--;
+              const depth = Math.round(deep * Math.sin(Math.PI * t / len)) + 1;
+              for (let yy = y; yy > Math.max(5, y - depth); yy--) { const id = world.id(x, yy, z); if (id && id !== B.bedrock && id !== B.water && id !== B.lava && !keep(x, yy, z)) world.set(x, yy, z, 0); }
+              if (Math.random() < 0.3) particles.puff(x + 0.5, y + 1, z + 0.5, 0, 2, 0, 1.4, 1.6, 0.5, 0.46, 0.4, 0.6);
+            }
+            sound.play('rockslide', sx, b.y, sz, 1.6);
+          }
+        }
+      } else if (wx.kind === 'meteors' && k > 0.3 && Math.random() < 0.045 * k) {
+        // Meteorites: a streak of fire out of the sky, and a crater where it lands.
+        const a = Math.random() * Math.PI * 2, d = 8 + Math.random() * 62, ex = Math.floor(b.x + Math.cos(a) * d), ez = Math.floor(b.z + Math.sin(a) * d);
+        if (world.ready(ex, ez)) {
+          let ey = H - 2; while (ey > 1 && world.get(ex, ey - 1, ez) === 0) ey--;
+          const c = Math.random() * Math.PI * 2;
+          falling.push([ex + Math.cos(c) * 70, ey + 110, ez + Math.sin(c) * 70, ex + 0.5, ey, ez + 0.5, ticks, 26 + Math.floor(Math.random() * 10)]);
+          sound.play('wind_gust', ex, ey + 30, ez, 1.5, 1.6);
+        }
       }
     }
+    if (falling.length) falling = falling.filter(([sx, sy, sz, ex, ey, ez, t0, T]) => {
+      const u = (ticks - t0) / T;
+      if (u < 1) {
+        const x = sx + (ex - sx) * u, y = sy + (ey - sy) * u, z = sz + (ez - sz) * u;
+        particles.glow(x, y, z, 0, 0, 0, 0.3, 3.2); particles.puff(x, y, z, 0, 0, 0, 2.5, 2.5, 0.25, 0.22, 0.2, 0.7);
+        for (let i = 0; i < 3; i++) particles.speck(x, y, z, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, 1, 0.25, 1, 0.6, 0.2, true);
+        return true;
+      }
+      const p = 3.5 + Math.random() * 2.5;
+      sim.explode(ex, ey + 0.5, ez, p, false);
+      for (let i = 0; i < 7; i++) { const e = Math.random() * Math.PI * 2, m = Math.random(); fling(ex, ey + 1, ez, mk(m < 0.3 ? B.magma_block : m < 0.6 ? B.cobblestone : m < 0.8 ? B.dirt : B.obsidian), Math.cos(e) * (0.4 + Math.random() * 0.5), 0.7 + Math.random() * 0.6, Math.sin(e) * (0.4 + Math.random() * 0.5)); }
+      const fx = Math.floor(ex), fz = Math.floor(ez); let fy = ey; while (fy > 2 && world.get(fx, fy - 1, fz) === 0) fy--;
+      world.set(fx, fy - 1, fz, mk(B.magma_block)); world.set(fx, fy, fz, mk(Math.random() < 0.5 ? B.obsidian : B.magma_block));
+      for (let i = 0; i < 4; i++) { const x = fx + Math.floor((Math.random() - 0.5) * p * 2), z = fz + Math.floor((Math.random() - 0.5) * p * 2); let y = fy + 4; while (y > 2 && world.get(x, y - 1, z) === 0) y--; if (world.get(x, y, z) === 0 && defs[world.id(x, y - 1, z)].solid) world.set(x, y, z, mk(B.fire)); }
+      return false;
+    });
     // In bed: you stay there.
     if (sleeping > 0 && sleepBed) { b.set(sleepBed[0], sleepBed[1], sleepBed[2]); b.vx = b.vy = b.vz = 0; b.fallDist = 0; }
     // Sleeping: fade out, skip to morning, fade in.
@@ -591,7 +765,8 @@ function boot(): void {
         if (Math.random() < 0.5) particles.campfireSmoke(x + 0.5 + (Math.random() - 0.5) * 0.4, y + 0.5, z + 0.5 + (Math.random() - 0.5) * 0.4, world.id(x, y - 1, z) === B.hay_block);
         if (Math.random() < 0.1) sound.play('campfire_crackle', x + 0.5, y + 0.5, z + 0.5, 0.6);
         if (Math.random() < 0.3) particles.flame(x + 0.3 + Math.random() * 0.4, y + 0.4, z + 0.3 + Math.random() * 0.4);
-      } else if (id === B.lava && world.get(x, y + 1, z) === 0 && Math.random() < 0.08) { particles.flame(x + Math.random(), y + 1, z + Math.random()); particles.smoke(x + 0.5, y + 1, z + 0.5, 1, 0.2); }
+      } else if (id === B.fire && Math.random() < 0.3) { particles.smoke(x + 0.5, y + 0.8, z + 0.5, 1, 0.2, 0.4, 0.4); if (Math.random() < 0.08) sound.play('campfire_crackle', x + 0.5, y + 0.5, z + 0.5, 0.7); }
+      else if (id === B.lava && world.get(x, y + 1, z) === 0 && Math.random() < 0.08) { particles.flame(x + Math.random(), y + 1, z + Math.random()); particles.smoke(x + 0.5, y + 1, z + 0.5, 1, 0.2); }
     }
     if(portalCooldown>0)portalCooldown--;
     const portal=world.at(b.x,b.y+.4,b.z)>>4,feet=world.at(b.x,b.y-.1,b.z)>>4;
@@ -640,6 +815,8 @@ function boot(): void {
       return;
     }
     if (!paused) { acc += dt; let n = 0; while (acc >= 0.05 && n++ < 5) { tick(); acc -= 0.05; } if (acc > 0.25) acc = 0; }
+    // A boat turns its rider with it (smoothly, every frame).
+    if (!paused && player.vehicle?.kind === 'boat') player.yaw += player.vehicle.spin * dt * 20;
     const a = paused ? 1 : acc / 0.05;
 
     // Camera
@@ -655,7 +832,7 @@ function boot(): void {
     if (!player.alive) cam.rotateZ(0.5);
     // An earthquake shakes the view hard; a hurricane buffets it.
     if (wx && !paused) {
-      const sh = wx.kind === 'quake' ? 0.1 * wx.k : wx.kind === 'hurricane' ? 0.012 * wx.k * exposure : 0;
+      const sh = (wx.kind === 'quake' ? 0.1 * wx.k : wx.kind === 'hurricane' ? 0.012 * wx.k * exposure : 0) + disasters.shake;
       if (sh) { cam.position.x += Math.sin(now * 0.047) * sh; cam.position.y += Math.sin(now * 0.061 + 1) * sh * 0.7; cam.position.z += Math.sin(now * 0.053 + 2) * sh; cam.rotateZ(Math.sin(now * 0.039) * sh * 0.25); }
     }
     const eyeBlock = world.at(ex, ey, ez) >> 4, under = isWaterlike(eyeBlock) ? 1 : eyeBlock === B.lava ? 2 : 0;
@@ -676,15 +853,16 @@ function boot(): void {
     const heldDef = player.held() ? items[player.held()!.id] : null, offDef=player.inv[40]?items[player.inv[40]!.id]:null, offLight=offDef?.block!==undefined?defs[offDef.block].emit:0, heldLight = Math.max(offLight, heldDef?.block !== undefined ? defs[heldDef.block].emit : heldDef?.id === 'lava_bucket' ? 15 : 0);
     const biome = col ? col.biome[ci] : 0;
     // Rain as the sky has it — plus a hurricane's or a hailstorm's own downpour.
-    const wet = Math.max(settings.wxRain ? (world.dim==='overworld'?rain:0) * (DRY.has(biome) ? 0 : 1) : 0, wx?.kind === 'hurricane' ? wx.k : wx?.kind === 'hail' ? wx.k * 0.45 : 0);
+    const wet = Math.max(settings.wxRain ? (world.dim==='overworld'?rain:0) * (DRY.has(biome) ? 0 : 1) : 0, wx?.kind === 'hurricane' || wx?.kind === 'acid' || wx?.kind === 'lightning' ? wx.k : wx?.kind === 'tornado' ? wx.k * 0.7 : wx?.kind === 'flood' ? wx.k * 0.3 : wx?.kind === 'hail' ? wx.k * 0.45 : 0);
     r.setEnvironment((dayTime() + (paused ? 0 : a)) / 24000, Math.floor(ticks / 24000), wet, under, under ? underCol : null, heldLight, dt, world.dim, BIOMES[biome]);
     if (wx) {
       // The storm's own air: its colour over the sky and the distance, thicker fog, a dimmer sun.
-      const look = WEATHER_LOOK[wx.kind], s = wx.k * (wx.kind === 'quake' ? 1 : exposure), light = 0.1 + r.dayLight * 0.9;
+      if (wx.kind === 'eclipse' || wx.kind === 'bloodmoon') r.skyEvent(wx.kind, wx.k);
+      const look = WEATHER_LOOK[wx.kind], s = wx.k * (wx.kind === 'quake' || wx.kind === 'bloodmoon' ? 1 : exposure) * (LOCATED.has(wx.kind) ? disasters.near : 1), light = wx.kind === 'bloodmoon' ? 0.5 : 0.1 + r.dayLight * 0.9;
       if (look.fog > 0) {
         tmp.setRGB(look.tint[0] * light, look.tint[1] * light, look.tint[2] * light);
         U.uHorizon.value.lerp(tmp, Math.min(1, s * 0.92)); U.uZenith.value.lerp(tmp, Math.min(1, s * 0.85));
-        U.uFog.value.z += look.fog * s; U.uSunCol.value.multiplyScalar(1 - Math.min(1, s) * (0.4 + look.dim)); U.uAmbient.value.multiplyScalar(1 - look.dim * s * 0.6); U.uStars.value *= 1 - s;
+        U.uFog.value.z += look.fog * s; U.uSunCol.value.multiplyScalar(Math.max(0, 1 - Math.min(1, s) * (wx.kind === 'heatwave' || wx.kind === 'bloodmoon' ? look.dim : 0.4 + look.dim))); U.uAmbient.value.multiplyScalar(1 - look.dim * s * 0.6); U.uStars.value *= 1 - s;
       }
     }
     if (lightning > 0) { lightning = Math.max(0, lightning - dt * 3.5); U.uAmbient.value.lerp(tmp.setRGB(1.6, 1.7, 2), lightning * 0.8); }
@@ -699,11 +877,11 @@ function boot(): void {
     else r.setTarget(0, 0, 0, null, -1);
 
     // Entities, particles, hand
-    ents.render(a); books.render(a, world); mp?.render(a);
+    ents.render(a); books.render(a, world); mp?.render(a); disasters.render(a, wx);
     if (!paused) {
       particles.update(dt, world);
       if (wx?.kind === 'hurricane') particles.slantRain(world, ex, ey, ez, wx.wind[0], wx.wind[1], wx.k, dt);
-      else if (wet > 0.02) particles.weather(world, ex, ey, ez, wet, COLD.has(biome) || ey > 100, dt);
+      else if (wet > 0.02) particles.weather(world, ex, ey, ez, wet, wx?.kind !== 'acid' && (COLD.has(biome) || ey > 100), dt, wx?.kind === 'acid' ? [0.62, 1, 0.35] : undefined);
       if (wx?.kind === 'sandstorm') particles.blown(world, ex, ey, ez, wx.wind[0], wx.wind[1], wx.k, dt, [0.86, 0.68, 0.42], false);
       else if (wx?.kind === 'blizzard') { particles.blown(world, ex, ey, ez, wx.wind[0], wx.wind[1], wx.k, dt, [1, 1, 1], true); particles.blown(world, ex, ey, ez, wx.wind[0], wx.wind[1], wx.k * 0.35, dt, [0.95, 0.97, 1], false); }
       else if (wx?.kind === 'hail') particles.hail(world, ex, ey, ez, wx.k, dt);
@@ -743,9 +921,10 @@ function boot(): void {
     get state() { return state; }, get player() { return player; }, get world() { return world; }, get ents() { return ents; }, get sim() { return sim; }, r, menus, screens, input, settings, hud, particles, books,
     start: (seed = 'test', mode: 'survival' | 'creative' = 'creative') => start({ id: 'autotest', name: 'Test', seed, mode, created: 0, played: 0 }, undefined),
     setTime: (t: number) => { ticks = t; }, setRain: (v: boolean) => { raining = v; rain = v ? 1 : 0; weatherTimer = 1e9; }, tick, isNight,
-    setWeather: (k: WeatherKind | null) => { wxForce = k; }, get weather() { return wx; }, wake,
+    setWeather: (k: WeatherKind | null) => { wxForce = k; wxForceAt = ticks; }, disasters, get weather() { return wx; }, wake,
     setThunder: (v: boolean) => { thunder = v; thunderTimer = 1e9; }, get thundering() { return thundering(); }, strike: (x: number, y: number, z: number) => ents.add(new Lightning(ents, x, y, z)),
     spawnMob: (kind: Mob['kind'], x: number, y: number, z: number) => ents.add(new Mob(ents.h, kind, x, y, z)),
-    unpause: () => { paused = false; menus.hide(); }, get paused() { return paused; }, travel, snapshotDimension, get dimensions(){snapshotDimension();return dimensions;}, get dragon(){return dragon;}, captureSave, restore:(data:SaveData)=>start(meta!,data), mk, B, joinRealm, get mp() { return mp; }, blockEntities,
+    command, aiBuild: (plan: AiPlan) => aiApply(plan, frameFor(world, player.body.x, player.body.y, player.body.z, player.yaw)), get aiBuilding() { return builder.busy; },
+    unpause: () => { paused = false; menus.hide(); }, get paused() { return paused; }, travel, snapshotDimension, get dimensions(){snapshotDimension();return dimensions;}, get dragon(){return dragon;}, captureSave, restore:(data:SaveData)=>start(meta!,data), mk, B, defs, joinRealm, get mp() { return mp; }, blockEntities,
   } });
 }

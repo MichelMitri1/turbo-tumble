@@ -97,6 +97,16 @@ const SFX: Record<string, Voice> = {
   wind_howl: (e) => { noise(e, 'bandpass', 620, 3.5, 3.2, 0.5, 0, 1.1, 480); noise(e, 'lowpass', 260, 0.5, 3, 0.5, 0, 1); },
   quake: (e) => { noise(e, 'lowpass', 90, 0.5, 2.4, 1.8, 0, 0.3, 40); tone(e, 'sine', 46, 30, 2.2, 0.9); noise(e, 'bandpass', 380, 0.8, 0.5, 0.3, 0.2 + Math.random() * 0.8); },
   hail: (e) => { for (let i = 0; i < 3; i++) noise(e, 'highpass', 3200 + Math.random() * 2500, 1.2, 0.03, 0.22, i * 0.05 + Math.random() * 0.04); },
+  // Disasters: a tornado's roar, a volcano's blast, a breaking wave, a locust buzz, an ominous swell, a hiss of acid.
+  tornado: (e) => { noise(e, 'lowpass', 180, 0.7, 3.4, 1.3, 0, 1, 120); noise(e, 'bandpass', 700, 1.5, 3, 0.4, 0.2, 1.2, 1100); },
+  eruption: (e) => { noise(e, 'lowpass', 140, 0.5, 3.6, 2, 0, 0.02, 30); tone(e, 'sine', 55, 26, 2.8, 1.1); noise(e, 'bandpass', 900, 0.5, 0.6, 0.7, 0.05); },
+  lava_bomb: (e) => { noise(e, 'lowpass', 400, 0.6, 0.9, 1, 0, 0.01, 80); noise(e, 'highpass', 2600, 0.6, 0.25, 0.4); },
+  wave: (e) => { noise(e, 'lowpass', 600, 0.4, 3.5, 1.4, 0, 0.6, 140); noise(e, 'highpass', 1800, 0.4, 2.4, 0.5, 0.3, 0.8); },
+  buzz: (e) => { for (let i = 0; i < 4; i++) tone(e, 'sawtooth', 170 + Math.random() * 90, 160 + Math.random() * 90, 0.9, 0.035, i * 0.08, 0.2); noise(e, 'bandpass', 3000, 3, 0.9, 0.12, 0, 0.2); },
+  omen: (e) => { tone(e, 'sine', 73, 69, 4, 0.5, 0, 1.2); tone(e, 'sine', 110, 104, 4, 0.25, 0.3, 1.5); tone(e, 'triangle', 146, 138, 3.5, 0.08, 0.6, 1.5); },
+  shimmer: (e) => { for (let i = 0; i < 5; i++) tone(e, 'sine', 880 + i * 220 + Math.random() * 40, 900 + i * 230, 2.5, 0.03, i * 0.25, 0.8); },
+  sizzle: (e) => noise(e, 'highpass', 4200, 0.8, 0.4, 0.2, 0, 0.02),
+  rockslide: (e) => { noise(e, 'lowpass', 260, 0.6, 2.4, 1.5, 0, 0.1, 70); for (let i = 0; i < 6; i++) noise(e, 'bandpass', 500 + Math.random() * 900, 1.5, 0.08, 0.5, Math.random() * 2); },
   thunder: (e) => { noise(e, 'lowpass', 220, 0.5, 3.2, 1.6, 0, 0.05, 40); noise(e, 'lowpass', 700, 0.5, 0.5, 0.9, 0.02); },
   // Lightning impact: a sharp crack before the rolling thunder.
   lightning_impact: (e) => { noise(e, 'highpass', 2400, 0.5, 0.18, 1.2); noise(e, 'lowpass', 600, 0.6, 1.4, 1.1, 0.02, 0.01, 60); },

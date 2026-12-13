@@ -24,6 +24,9 @@ export interface MenuHost {
   joinRealm(code: string): Promise<void>;
   /** While in a realm: its code (shown in the pause menu). */
   readonly online: { code: string; lan: boolean } | null;
+  /** Realms: the other players, and going to one of them. */
+  players?(): { sid: string; name: string; dim: string; known: boolean }[];
+  teleportToPlayer?(sid: string): void;
 }
 const SPLASHES = ['One more block!', 'Now with shadows!', 'Punch a tree!', 'Hand-painted pixels!', 'Mind the creepers!', 'Sunsets included!', '100% procedural!', 'Dig straight down?', 'Sheep go baa!', 'Torches flicker!', 'Sleep tight!', 'Sand falls!'];
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -141,9 +144,17 @@ export class Menus {
   }
   pause(): void {
     const on = this.host.online;
-    this.set('pause', 'bh-menu dim', `<h2>Game Menu</h2>${on ? `<p class="realm-code">Realm code <b>${on.code}</b> — friends join from Realms → Join with Code${on.lan ? ' (LAN server)' : ''}</p>` : ''}<button class="btn" id="resume">Back to Game</button><button class="btn" id="last-death" ${this.host.hasLastDeath ? '' : 'disabled title="No death recorded yet"'}>Return to Last Death</button><button class="btn" id="spawn-point">Teleport to Spawn Point</button><button class="btn" id="opts">Options...</button><button class="btn" id="quit">${on ? 'Disconnect' : 'Save and Quit to Title'}</button>`);
+    this.set('pause', 'bh-menu dim', `<h2>Game Menu</h2>${on ? `<p class="realm-code">Realm code <b>${on.code}</b> — friends join from Realms → Join with Code${on.lan ? ' (LAN server)' : ''}</p>` : ''}<button class="btn" id="resume">Back to Game</button><button class="btn" id="last-death" ${this.host.hasLastDeath ? '' : 'disabled title="No death recorded yet"'}>Return to Last Death</button><button class="btn" id="spawn-point">Teleport to Spawn Point</button>${on ? `<button class="btn" id="to-player" ${this.host.players?.().length ? '' : 'disabled title="Nobody else is here yet"'}>Teleport to Player...</button>` : ''}<button class="btn" id="opts">Options...</button><button class="btn" id="quit">${on ? 'Disconnect' : 'Save and Quit to Title'}</button>`);
     this.on('last-death', () => this.host.teleportToLastDeath()); this.on('spawn-point', () => this.host.teleportToSpawn());
     this.on('resume', () => this.host.resume()); this.on('opts', () => this.options('pause')); this.on('quit', () => this.host.quit());
+    this.on('to-player', () => this.toPlayer());
+  }
+  /** Realms: pick someone to teleport to. */
+  toPlayer(): void {
+    const DIM: Record<string, string> = { overworld: 'Overworld', nether: 'Nether', end: 'The End' }, list = this.host.players?.() ?? [];
+    this.set('to-player', 'bh-menu dim', `<h2>Teleport to Player</h2>${list.length ? list.map((p, i) => `<button class="btn" id="tp-${i}" ${p.known ? '' : 'disabled title="Not in the world right now"'}>${esc(p.name)} <span style="opacity:.6">— ${DIM[p.dim] ?? p.dim}</span></button>`).join('') : '<p style="color:#fff">Nobody else is here yet.</p>'}<button class="btn" id="tp-back">Back</button>`);
+    list.forEach((p, i) => this.on(`tp-${i}`, () => this.host.teleportToPlayer?.(p.sid)));
+    this.on('tp-back', () => this.pause());
   }
   death(message: string): void {
     this.set('death', 'bh-menu dead', `<h1 class="dead">You Died!</h1><p style="color:#fff">${esc(message)}</p><button class="btn" id="respawn">Respawn</button><button class="btn" id="back-death">Return to Death Point</button><button class="btn" id="quit">${this.host.online ? 'Disconnect' : 'Save and Quit to Title'}</button>`);
@@ -165,6 +176,19 @@ export class Menus {
       { key: 'wxFog', label: onOff('Fog Banks'), cycle: sw },
       { key: 'wxQuake', label: onOff('Earthquakes'), cycle: sw },
       { key: 'wxMeteors', label: onOff('Meteor Showers'), cycle: sw },
+      { key: 'wxTornado', label: onOff('Tornadoes'), cycle: sw },
+      { key: 'wxVolcano', label: onOff('Volcanoes'), cycle: sw },
+      { key: 'wxFlood', label: onOff('Floods & Tsunamis'), cycle: sw },
+      { key: 'wxSinkhole', label: onOff('Sinkholes'), cycle: sw },
+      { key: 'wxAvalanche', label: onOff('Avalanches & Landslides'), cycle: sw },
+      { key: 'wxWildfire', label: onOff('Wildfires'), cycle: sw },
+      { key: 'wxHeatwave', label: onOff('Heatwaves'), cycle: sw },
+      { key: 'wxAcid', label: onOff('Acid Rain'), cycle: sw },
+      { key: 'wxLocusts', label: onOff('Locust Swarms'), cycle: sw },
+      { key: 'wxLightning', label: onOff('Lightning Storms'), cycle: sw },
+      { key: 'wxBloodMoon', label: onOff('Blood Moons'), cycle: sw },
+      { key: 'wxEclipse', label: onOff('Solar Eclipses'), cycle: sw },
+      { key: 'wxAurora', label: onOff('Auroras'), cycle: sw },
     ] : [
       { key: 'fov', label: (v) => `FOV: ${v === 70 ? 'Normal' : v === 110 ? 'Quake Pro' : v}`, min: 30, max: 110, step: 1 },
       { key: 'radius', label: (v) => `Render Distance: ${v} chunks`, min: 2, max: 16, step: 1 },

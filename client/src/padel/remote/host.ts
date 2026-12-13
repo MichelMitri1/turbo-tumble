@@ -3,6 +3,7 @@ import { defaultServerUrl } from '../../net/serverUrl';
 import { armJoints, type LiveArm, type V3 } from '../sim/arm';
 import { armModel, Wrist } from './armmodel';
 import { PR_ROOM, PR_VERSION, PrMsg, type MotionPacket, type PrStatus } from './protocol';
+import { publicJoinBase } from '../../net/serverUrl';
 
 /**
  * The game's side of phone-as-racket: opens the pairing room (its code / URL go in the QR), offers
@@ -136,6 +137,11 @@ export class PhoneLink {
     const path = `/padel/remote/?code=${this.code}`;
     if (location.protocol === 'https:') {
       this.url = `${location.origin}${path}`;
+      return;
+    }
+    const pub = await publicJoinBase();
+    if (pub) {
+      this.url = `${pub}${path}`;
       return;
     }
     try {

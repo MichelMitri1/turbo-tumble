@@ -194,7 +194,8 @@ function fluidHeight(i: number, id: number): number {
   return m === 0 || m >= 8 ? 8 / 9 : (8 - m) / 9;
 }
 function fluid(buf: Buf, d: BlockDef, v: number, i: number, x: number, y: number, z: number): void {
-  const id = v >> 4, water = id === B.water, layer = water ? WATER0 : LAVA0, flags = water ? KIND.water : KIND.lava;
+  // Water with level 15 is a tsunami's wall: drawn as solid, churning water (F_FLAT marks it).
+  const id = v >> 4, water = id === B.water, layer = water ? WATER0 : LAVA0, flags = water ? KIND.water | ((v & 15) === 15 ? F_FLAT : 0) : KIND.lava;
   const r = water ? tr[0] : 255, g = water ? tr[1] : 255, b = water ? tr[2] : 255;
   const corner = (dx: number, dz: number): number => {
     let sum = 0, w = 0;

@@ -5,6 +5,7 @@
 import type { PartSpec, Paint } from './models';
 import { hashI } from '../noise';
 import { DYES } from '../textures-more';
+import { BOAT_WOODS, BOAT_COLORS } from '../wood-kinds';
 
 type V3 = [number, number, number];
 const B = (name: string, size: V3, at: V3, pal: number[], pivot?: V3, paint?: Paint): PartSpec => ({ name, size, at, pal, pivot, paint });
@@ -348,6 +349,21 @@ export function sheepVariants(sheep: PartSpec[]): void {
     M[`sheep.${color}`] = sheep.map((s) => s.name === 'body' || s.name === 'head/wool' ? { ...s, pal: P(c), paint: tuft } : s.name?.startsWith('leg') ? { ...s, paint: (f, w, h, set) => { s.paint?.(f, w, h, set); if (f !== 'bottom') for (let y = 0; y < (f === 'top' ? h : 6); y++) for (let x = 0; x < w; x++) set(x, y, (x + y) % 3 ? c : sh(c, 0.9)); } } : s);
   }
 }
+
+// ── Boats ─────────────────────────────────────────────────────────────────────────────────────
+// A hollow hull 20×28 px (+z is the bow) with two paddles on oarlocks; one variant per wood.
+const seams = (c: number): Paint => (f, w, h, set) => { if (f === 'top' || f === 'bottom') { for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) if (x % 4 === 3) set(x, y, c); } else for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) if (y % 3 === 2) set(x, y, c); };
+for (const w of BOAT_WOODS) {
+  const [hi, mid, lo] = BOAT_COLORS[w], pal = [mid, sh(mid, 0.96), hi, sh(mid, 1.03)], s = seams(lo), oar = [0x7a5a30, 0x6a4e28], blade = [hi, mid];
+  M[`boat.${w}`] = [
+    B('bottom', [20, 3, 28], [-10, 0, -14], pal, undefined, s),
+    B('sideL', [2, 6, 28], [8, 3, -14], pal, undefined, s), B('sideR', [2, 6, 28], [-10, 3, -14], pal, undefined, s),
+    B('bow', [16, 6, 2], [-8, 3, 12], pal, undefined, s), B('stern', [16, 6, 2], [-8, 3, -14], pal, undefined, s),
+    B('paddleL', [1, 1, 16], [10.5, 7, -12], oar, [11, 7.5, 2]), B('paddleL/blade', [1, 4, 5], [10.5, 5.5, -15], blade),
+    B('paddleR', [1, 1, 16], [-11.5, 7, -12], oar, [-11, 7.5, 2]), B('paddleR/blade', [1, 4, 5], [-11.5, 5.5, -15], blade),
+  ];
+}
+SZ.boat = [1.375, 0.5625];
 
 export const ANIMAL_MODELS = M;
 export const ANIMAL_SIZES = SZ;

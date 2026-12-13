@@ -4,10 +4,13 @@
  */
 import { spawn } from 'node:child_process';
 
+// `npm run dev:share` also opens a public tunnel (tools/share.mjs) so phones off your Wi-Fi can join.
+const share = process.argv.includes('--share');
 const procs = [
   { name: 'client', color: 36, args: ['run', 'dev', '-w', 'client'] },
   { name: 'server', color: 35, args: ['run', 'dev', '-w', 'server'] },
-].map(({ name, color, args }) => {
+  ...(share ? [{ name: 'share', color: 33, args: ['run', 'share'], optional: true }] : []),
+].map(({ name, color, args, optional }) => {
   const child = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, { stdio: ['inherit', 'pipe', 'pipe'], shell: process.platform === 'win32' });
   const tag = `\x1b[${color}m[${name}]\x1b[0m `;
   const pipe = (stream, out) => {
@@ -23,6 +26,7 @@ const procs = [
   pipe(child.stderr, process.stderr);
   child.on('exit', (code) => {
     process.stdout.write(`${tag}exited (${code ?? 'signal'})\n`);
+    if (optional) return; // a tunnel that fails shouldn't take the dev servers down
     for (const p of procs) if (p !== child && p.exitCode === null) p.kill();
     process.exitCode = code ?? 0;
   });

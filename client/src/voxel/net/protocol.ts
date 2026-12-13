@@ -128,7 +128,9 @@ export type BhFx = { dim: Dim; from?: string } & (
   | { k: 'boom'; x: number; y: number; z: number; p: number }
   | { k: 'bolt'; x: number; y: number; z: number }
   /** Projectiles / falling blocks / lit TNT this player is simulating: add [id, type, look, x, y, z, vx, vy, vz], move [id, x, y, z, vx, vy, vz], remove [id]. */
-  | { k: 'ents'; add?: (number | string)[][]; mv?: number[][]; rm?: number[] });
+  | { k: 'ents'; add?: (number | string)[][]; mv?: number[][]; rm?: number[] }
+  /** Where this player's natural disaster is this slot (see disasters.ts). */
+  | { k: 'site'; slot: number; kind: string; x: number; z: number });
 
 export const REALM_CODE = /^[A-HJ-NP-Z2-9]{6}$/;
 export const ckey = (cx: number, cz: number): number => (cx + 32768) * 65536 + (cz + 32768);

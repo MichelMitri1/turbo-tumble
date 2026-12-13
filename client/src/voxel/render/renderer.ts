@@ -19,8 +19,9 @@ export type Settings = { radius: number; fov: number; shaders: boolean; shadows:
   keepInventory: boolean;
   /** Weather, each on its own switch. */
   wxRain: boolean; wxThunder: boolean; wxSandstorm: boolean; wxHurricane: boolean; wxHail: boolean; wxBlizzard: boolean; wxFog: boolean; wxQuake: boolean; wxMeteors: boolean;
+  wxTornado: boolean; wxVolcano: boolean; wxFlood: boolean; wxSinkhole: boolean; wxAvalanche: boolean; wxWildfire: boolean; wxHeatwave: boolean; wxAcid: boolean; wxLocusts: boolean; wxLightning: boolean; wxBloodMoon: boolean; wxEclipse: boolean; wxAurora: boolean;
 };
-export const DEFAULTS: Settings = { radius: 8, fov: 70, shaders: true, shadows: 2048, clouds: true, bobbing: true, sensitivity: 1, volume: 0.8, music: 0.5, gamma: 1, wheel: true, keepInventory: false, wxRain: true, wxThunder: true, wxSandstorm: true, wxHurricane: true, wxHail: true, wxBlizzard: true, wxFog: true, wxQuake: true, wxMeteors: true };
+export const DEFAULTS: Settings = { radius: 8, fov: 70, shaders: true, shadows: 2048, clouds: true, bobbing: true, sensitivity: 1, volume: 0.8, music: 0.5, gamma: 1, wheel: true, keepInventory: false, wxRain: true, wxThunder: true, wxSandstorm: true, wxHurricane: true, wxHail: true, wxBlizzard: true, wxFog: true, wxQuake: true, wxMeteors: true, wxTornado: true, wxVolcano: true, wxFlood: true, wxSinkhole: true, wxAvalanche: true, wxWildfire: true, wxHeatwave: true, wxAcid: true, wxLocusts: true, wxLightning: true, wxBloodMoon: true, wxEclipse: true, wxAurora: true };
 
 const tmp = new T.Vector3(), tmp2 = new T.Vector3(), col = new T.Color();
 const hex = (c: number): T.Color => new T.Color(c);
@@ -56,7 +57,7 @@ export class Renderer {
   private rtMain!: T.WebGLRenderTarget; private rtBloom: T.WebGLRenderTarget[] = []; private rtRays!: T.WebGLRenderTarget; private rtTmp: T.WebGLRenderTarget[] = [];
   private fsScene = new T.Scene(); private fsCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); private fsMesh: T.Mesh;
   private passBright: T.ShaderMaterial; private passBlur: T.ShaderMaterial; private passRays: T.ShaderMaterial; private passFinal: T.ShaderMaterial;
-  private sky: T.Mesh; private skyMat: T.ShaderMaterial; private sun: T.Mesh; private moon: T.Mesh; private moonTex: T.CanvasTexture;
+  private sky: T.Mesh; private skyMat: T.ShaderMaterial; private sun: T.Mesh; private moon: T.Mesh; private eclipseDisc?: T.Mesh; private moonTex: T.CanvasTexture;
   private clouds = new T.Group(); private cloudMat: T.ShaderMaterial;
   private outline: T.LineSegments; private crack: T.Mesh; private crackKey = '';
   private rotM = new T.Matrix4(); private rotI = new T.Matrix4();
@@ -301,6 +302,27 @@ export class Renderer {
 
   // ── Environment ────────────────────────────────────────────────────────────────────────────────
   /** `t` in [0,1): 0 sunrise, 0.25 noon, 0.5 sunset, 0.75 midnight. */
+  /** Sky events, applied after setEnvironment: a solar eclipse (the moon over the sun, day turned to dusk) or a blood moon. */
+  skyEvent(kind: 'eclipse' | 'bloodmoon', k: number): void {
+    const cp = this.camera.position, sd = U.uSunDir.value, mm = this.moon.material as T.MeshBasicMaterial;
+    if (kind === 'eclipse') {
+      if (sd.y < 0) return;
+      // The moon's dark disc over the sun, leaving a ring of light round it.
+      (this.sun.material as T.MeshBasicMaterial).color.multiplyScalar(1 - 0.4 * k); this.sun.scale.setScalar(1 + k * 0.25);
+      if (!this.eclipseDisc) { this.eclipseDisc = new T.Mesh(new T.PlaneGeometry(112, 112), new T.MeshBasicMaterial({ color: 0x020203, transparent: true, depthTest: true, depthWrite: false, fog: false, toneMapped: false })); this.eclipseDisc.renderOrder = -8; this.eclipseDisc.frustumCulled = false; this.scene.add(this.eclipseDisc); }
+      const d = this.eclipseDisc; d.visible = this.sun.visible && k > 0.05; d.position.copy(cp).addScaledVector(sd, 880); d.lookAt(cp); d.scale.setScalar(Math.min(1, k * 1.3)); d.quaternion.copy(this.sun.quaternion);
+      this.moon.visible = false;
+      const night = new T.Color(0.004, 0.006, 0.018);
+      U.uZenith.value.lerp(night, k); U.uHorizon.value.lerp(night.setRGB(0.05, 0.035, 0.05), k * 0.95);
+      U.uSunCol.value.multiplyScalar(1 - 0.92 * k); U.uAmbient.value.multiplyScalar(1 - 0.8 * k);
+      (this.cloudMat.uniforms.uCloudCol.value as T.Color).multiplyScalar(1 - 0.88 * k); U.uStars.value = Math.max(U.uStars.value, 0.75 * k); U.uSunset.value *= 1 - k;
+      this.dayLight *= 1 - 0.85 * k;
+    } else {
+      this.moon.scale.setScalar(1 + 0.5 * k); mm.color.lerp(new T.Color(2.2, 0.28, 0.16), k);
+      if (sd.y < 0) U.uSunCol.value.lerp(new T.Color(0.35, 0.05, 0.03), k * 0.8);
+      U.uAmbient.value.lerp(new T.Color(0.28, 0.08, 0.08), k * 0.5);
+    }
+  }
   setEnvironment(t: number, day: number, rain: number, under: number, underCol: T.Color | null, held: number, dt: number, dimension='overworld', biome=''): void {
     this.time += dt; this.rain = rain;
     U.uTime.value = this.time; U.uFrame.value = Math.floor(this.time * 5) % FLUID_FRAMES; U.uRain.value = rain;
@@ -337,7 +359,7 @@ export class Renderer {
     // testing lets opaque terrain and cutout foliage occlude both sky bodies.
     this.sun.position.copy(cp).addScaledVector(sunDir, 900); this.sun.lookAt(cp);
     (this.sun.material as T.MeshBasicMaterial).color.setRGB(1, 0.95, 0.8).multiplyScalar(4.2 * dry * dry);
-    this.moon.position.copy(cp).addScaledVector(sunDir, -900); this.moon.lookAt(cp);
+    this.moon.position.copy(cp).addScaledVector(sunDir, -900); this.moon.lookAt(cp); this.moon.scale.setScalar(1); this.sun.scale.setScalar(1); if (this.eclipseDisc) this.eclipseDisc.visible = false;
     this.moonTex.offset.set((phase % 4) * 0.25, phase < 4 ? 0.5 : 0);
     (this.moon.material as T.MeshBasicMaterial).color.setRGB(0.9, 0.95, 1.1).multiplyScalar(1.6 * dry * dry * (1 - dayF * 0.75));
     this.sun.visible = this.moon.visible = under < 1.5;

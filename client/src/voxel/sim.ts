@@ -37,6 +37,10 @@ export class Sim {
   rand: () => number = Math.random;
   /** Multiplayer: only a dimension's authority grows crops, spreads fire and grass. */
   randomTicks = true;
+  /** A heatwave: crops and saplings stop growing. */
+  drought = false;
+  /** Fluid that stays put (a disaster's moving wall of water): the sim leaves it alone. */
+  fixed: ((x: number, y: number, z: number) => boolean) | null = null;
 
   constructor(public world: World, public hooks: SimHooks) {
     world.onChange = (x, y, z, old, v): void => {
@@ -73,7 +77,9 @@ export class Sim {
   pop(x: number, y: number, z: number, drop = true): void {
     const v = this.world.get(x, y, z);
     if (v === 0) return;
-    if (drop) for (const s of this.dropsFor(v)) this.hooks.drop(x, y, z, s);
+    // Knocked off (lost its support): drops as if mined with the right tool, as in Java.
+    const d = defs[v >> 4];
+    if (drop) for (const s of this.dropsFor(v, d.needsTool && d.tool === 'pickaxe' ? 'pickaxe' : '', d.tier)) this.hooks.drop(x, y, z, s);
     this.world.set(x, y, z, 0);
   }
 
@@ -87,7 +93,7 @@ export class Sim {
     }
     const q = this.queue; this.queue = [];
     for (let i = 0; i < q.length && i < 9000; i += 3) this.update(q[i], q[i + 1], q[i + 2]);
-    if (q.length > 9000) this.queue.push(...q.slice(9000));
+    if (q.length > 9000) this.queue = q.slice(9000).concat(this.queue);
     // Random ticks: 3 per 16³ section in the 7×7 chunks around the player.
     if (!this.randomTicks) return;
     const pcx = Math.floor(px) >> 4, pcz = Math.floor(pz) >> 4, w = this.world;
@@ -118,6 +124,7 @@ export class Sim {
     if(id===B.cave_vines)return w.id(x,y+1,z)===B.cave_vines||defs[w.id(x,y+1,z)].solid;
     if(id===B.vine||id===B.glow_lichen||id===B.hanging_roots||id===B.pointed_dripstone||id===B.chorus_plant||id===B.chorus_flower)return true;
     if(id===B.bamboo)return below===B.bamboo||SOIL.has(below)||below===B.sand;
+    if(key.endsWith('_pressure_plate'))return this.solidTop(x,y-1,z)||defs[below].key.endsWith('_fence');
     if(key.endsWith('_door'))return m&8?w.id(x,y-1,z)===id:this.solidTop(x,y-1,z)&&w.id(x,y+1,z)===id;
     if (id === B.torch) return m === 0 ? this.solidTop(x, y - 1, z) : !!OPAQUE[w.id(x - FDX[m - 1], y, z - FDZ[m - 1])];
     if (id === B.ladder) return !!OPAQUE[w.id(x - FDX[m & 3], y, z - FDZ[m & 3])];
@@ -181,7 +188,7 @@ export class Sim {
   }
   private fluid(x: number, y: number, z: number): void {
     const w = this.world, v = w.get(x, y, z), id = v >> 4;
-    if (!isFluid(id)) return;
+    if (!isFluid(id) || this.fixed?.(x, y, z)) return;
     const water = id === B.water, step = water ? 1 : 2;
     let m = v & 15;
     if (m !== 0) {
@@ -230,7 +237,7 @@ export class Sim {
     } else if ([B.wheat,B.carrots,B.potatoes,B.beetroots,B.nether_wart].includes(id)) {
       const stage = v & 15;
       const max=id===B.beetroots||id===B.nether_wart?3:7;
-      if (stage >= max || id!==B.nether_wart&&this.light(x, y, z) < 9) return;
+      if (stage >= max || this.drought || id!==B.nether_wart&&this.light(x, y, z) < 9) return;
       const wet = (w.get(x, y - 1, z) & 15) === 1;
       if (r() < (wet ? 0.3 : 0.1)) w.set(x, y, z, mk(id, stage + 1));
     } else if (id === B.farmland) {
@@ -241,7 +248,7 @@ export class Sim {
       else if (m === 1) w.set(x, y, z, mk(B.farmland, 0));
       else if (![B.wheat,B.carrots,B.potatoes,B.beetroots].includes(w.id(x,y+1,z))) w.set(x, y, z, mk(B.dirt));
     } else if (defs[id].key.endsWith('_sapling')||id===B.mangrove_propagule) {
-      if (this.light(x, y + 1, z) >= 9 && r() < 0.15) this.growTree(x, y, z, defs[id].key.replace('_sapling','').replace('_propagule',''));
+      if (!this.drought && this.light(x, y + 1, z) >= 9 && r() < 0.15) this.growTree(x, y, z, defs[id].key.replace('_sapling','').replace('_propagule',''));
     } else if (isLeaves(id)) {
       if ((v & 15) === 0 && !this.nearLog(x, y, z)) this.pop(x, y, z);
     } else if (id === B.sugar_cane || id === B.cactus) {
@@ -302,7 +309,7 @@ export class Sim {
   }
 
   // ── Explosions ─────────────────────────────────────────────────────────────────────────────────
-  explode(x: number, y: number, z: number, power: number): void {
+  explode(x: number, y: number, z: number, power: number, drops = true): void {
     const w = this.world, R = Math.ceil(power * 1.4), cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z);
     this.hooks.sound('explode', x, y, z, 1, 0.8 + this.rand() * 0.3);
     this.hooks.particles('explosion', x, y, z, power);
@@ -314,7 +321,7 @@ export class Sim {
       const hard = defs[id].hardness;
       if (hard < 0 || hard * 0.9 > (power * 1.3 - dist) * 3.2) continue;
       if (id === B.tnt) { w.set(bx, by, bz, 0); this.hooks.primeTnt(bx, by, bz, 10 + ((this.rand() * 20) | 0)); continue; }
-      if (this.rand() < 1 / power) for (const s of this.dropsFor(v, defs[id].tool, 4)) this.hooks.drop(bx, by, bz, s);
+      if (drops && this.rand() < 1 / power) for (const s of this.dropsFor(v, defs[id].tool, 4)) this.hooks.drop(bx, by, bz, s);
       w.set(bx, by, bz, 0);
     }
     this.hooks.blast(x, y, z, power);

@@ -104,13 +104,13 @@ export class Particles {
   }
   poof(x: number, y: number, z: number, w: number, h: number): void { for (let i = 0; i < 18; i++) this.add(x + (Math.random() - 0.5) * w, y + Math.random() * h, z + (Math.random() - 0.5) * w, (Math.random() - 0.5) * 0.8, Math.random() * 0.6, (Math.random() - 0.5) * 0.8, 0.5 + Math.random() * 0.7, 0.3, -0.25, 1, SMOKE[0], 0, 0, 1, 0.95, 0.95, 0.95); }
   /** Weather: spawned in a cylinder around the camera, only in sky-open columns. */
-  weather(world: World, cx: number, cy: number, cz: number, amount: number, snow: boolean, dt: number): void {
+  weather(world: World, cx: number, cy: number, cz: number, amount: number, snow: boolean, dt: number, col: [number, number, number] = [0.75, 0.82, 1]): void {
     const count = Math.floor(amount * (snow ? 260 : 900) * dt + Math.random());
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 14, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r, y = cy + 4 + Math.random() * 8;
       if (world.sky(Math.floor(x), Math.floor(Math.min(127, y)), Math.floor(z)) < 15) continue;
       if (snow) this.add(x, y, z, (Math.random() - 0.5) * 0.6, -1.1 - Math.random() * 0.6, (Math.random() - 0.5) * 0.6, 8, 0.35, 0, 6, TILE.snow, 0, 0, 1, 1, 1, 1, 0.95);
-      else this.add(x, y, z, 0, -19 - Math.random() * 4, 0, 1.4, 0.28, 0, 3, TILE.rain, 0, 0, 1, 0.75, 0.82, 1, 0.55);
+      else this.add(x, y, z, 0, -19 - Math.random() * 4, 0, 1.4, 0.28, 0, 3, TILE.rain, 0, 0, 1, col[0], col[1], col[2], 0.55);
     }
   }
   /** Wind-driven dust or snow sweeping past the camera (sandstorms, blizzards): big soft puffs that don't collide. */
@@ -160,6 +160,25 @@ export class Particles {
     const b = a + Math.PI / 2 + (Math.random() - 0.5), sp = 40 + Math.random() * 25, vx = Math.cos(b) * sp, vz = Math.sin(b) * sp, vy = -18 - Math.random() * 14, life = 0.7 + Math.random() * 0.5;
     const warm = Math.random() < 0.3;
     for (let i = 0; i < 9; i++) { const t = i * 0.022; this.add(x - vx * t, y - vy * t, z - vz * t, vx, vy, vz, life * (1 - i * 0.06), (2.2 - i * 0.2) * (0.8 + Math.random() * 0.2), 0, 2, TILE.crit, 0, 0, 1, 1, warm ? 0.8 : 0.95, warm ? 0.55 : 1, 2); }
+  }
+  // ── Disasters (see disasters.ts) ──
+  /** A soft puff of dust, ash or smoke that drifts and passes through blocks. */
+  puff(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, r: number, g: number, b: number, a = 0.6, grav = 0): void {
+    this.add(x, y, z, vx, vy, vz, life, size, grav, 4, SMOKE[3 + Math.floor(Math.random() * 3)], 0, 0, 1, r, g, b, a);
+  }
+  /** A tiny dark dot (insects, ash flakes, embers when emissive). */
+  speck(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, r: number, g: number, b: number, glow = false): void {
+    this.add(x, y, z, vx, vy, vz, life, size, 0, glow ? 2 : 4, TILE.dot, 0, 0, 1, r, g, b, glow ? 2 : 1);
+  }
+  /** A piece of a block flung through the air (tornado debris, landslides). */
+  chunk(x: number, y: number, z: number, v: number, vx: number, vy: number, vz: number, life: number, size = 0.3, grav = 14, collide = false): void {
+    const d = defs[v >> 4]; if (!d) return;
+    const [r, g, b] = this.tintOf(v), layer = texOf(d, v & 15, d.tintMask ? 3 : 4);
+    this.add(x, y, z, vx, vy, vz, life, size, grav, collide ? 0 : 4, layer, Math.floor(Math.random() * 9) / 16, Math.floor(Math.random() * 9) / 16, 0.4, r, g, b);
+  }
+  /** A glowing blob (lava bombs, sparks). */
+  glow(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number): void {
+    this.add(x, y, z, vx, vy, vz, life, size, 0, 2, TILE.flame, 0, 0, 1, 1, 1, 1, 2);
   }
   clear(): void { this.n = 0; this.geo.instanceCount = 0; }
 

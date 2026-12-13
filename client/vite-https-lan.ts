@@ -17,7 +17,19 @@ import { join } from 'node:path';
  * once — "Show Details → visit this website" — and then it's a secure page.
  */
 export const LAN_HTTPS_PORT = 5443;
+/** Plain-http door on this computer only, for `npm run share`'s public tunnel to point at. */
+export const TUNNEL_PORT = 5480;
 const GAME_PORT = 2567;
+
+/** The public tunnel address `npm run share` writes while it runs (client/.cert/public-url). */
+function publicUrl(certDir: string): string | null {
+  try {
+    const u = readFileSync(join(certDir, 'public-url'), 'utf8').trim();
+    return /^https:\/\//.test(u) ? u : null;
+  } catch {
+    return null;
+  }
+}
 
 export function lanAddresses(): string[] {
   const out: string[] = [];
@@ -55,7 +67,7 @@ export function httpsLan(certDir: string): Plugin {
       // Where the phone should go (for the QR code on the game page).
       server.middlewares.use('/__lan', (_req, res) => {
         res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ ips: lanAddresses(), httpsPort: started ? LAN_HTTPS_PORT : 0 }));
+        res.end(JSON.stringify({ ips: lanAddresses(), httpsPort: started ? LAN_HTTPS_PORT : 0, public: publicUrl(certDir) }));
       });
       // Padel's phone racket: a phone's raw sensor capture, kept for looking at (client/.cert/padel-diag.json).
       server.middlewares.use('/__padel-diag', (req, res) => {
@@ -73,14 +85,9 @@ export function httpsLan(certDir: string): Plugin {
           }
         });
       });
-      const tls = certificate(certDir);
-      if (!tls) {
-        server.config.logger.warn('[https-lan] no openssl: phone controllers need the https site (Render).');
-        return;
-      }
       const vitePort = () => server.config.server.port ?? 5173;
-      const portFor = (url: string, hmr: boolean) => (hmr ? vitePort() : /^\/(matchmake|health)\b/.test(url) ? GAME_PORT : vitePort());
-      const proxy = https.createServer(tls, (req, res) => {
+      const portFor = (url: string, hmr: boolean) => (hmr ? vitePort() : /^\/(matchmake|health|bh)\b/.test(url) ? GAME_PORT : vitePort());
+      const onRequest = (req: http.IncomingMessage, res: http.ServerResponse) => {
         const url = req.url ?? '/';
         const up = http.request({ host: '127.0.0.1', port: portFor(url, false), path: url, method: req.method, headers: req.headers }, (r) => {
           res.writeHead(r.statusCode ?? 502, r.headers);
@@ -91,8 +98,8 @@ export function httpsLan(certDir: string): Plugin {
           res.end('dev server not reachable');
         });
         req.pipe(up);
-      });
-      proxy.on('upgrade', (req, socket, head) => {
+      };
+      const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
         const hmr = String(req.headers['sec-websocket-protocol'] ?? '').includes('vite');
         // Room sockets are /<processId>/<roomId>: anything that isn't Vite's goes to the game server.
         const up = net.connect(hmr ? vitePort() : GAME_PORT, '127.0.0.1', () => {
@@ -108,7 +115,21 @@ export function httpsLan(certDir: string): Plugin {
         };
         up.on('error', close);
         socket.on('error', close);
-      });
+      };
+      // The tunnel door: the same split as below, plain http, reachable from this computer only.
+      const door = http.createServer(onRequest);
+      door.on('upgrade', onUpgrade);
+      door.on('error', (e) => server.config.logger.warn(`[tunnel-door] ${(e as Error).message}`));
+      door.listen(TUNNEL_PORT, '127.0.0.1');
+      server.httpServer?.on('close', () => door.close());
+
+      const tls = certificate(certDir);
+      if (!tls) {
+        server.config.logger.warn('[https-lan] no openssl: phone controllers need the https site (Render).');
+        return;
+      }
+      const proxy = https.createServer(tls, onRequest);
+      proxy.on('upgrade', onUpgrade);
       proxy.on('error', (e) => server.config.logger.warn(`[https-lan] ${(e as Error).message}`));
       proxy.listen(LAN_HTTPS_PORT, '0.0.0.0', () => {
         started = true;

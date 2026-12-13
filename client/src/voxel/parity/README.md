@@ -80,7 +80,8 @@ Minecraft's generation/height reference: [Caves & Cliffs Part II release](https:
 Reference: [Mojang's redstone introduction](https://www.minecraft.net/en-us/creator/article/redstone), [Redstone Dust](https://www.minecraft.net/en-us/article/redstone-dust), and the [Crafter introduction](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-21). `sim.ts` currently handles support, gravity, fluids, random ticks and explosions; it has no general signal network.
 
 - [ ] **Missing — redstone network:** placeable wire, levels 0–15, connections, attenuation and strong/weak power.
-- [ ] **Missing — signal sources:** working levers, buttons, redstone torches, redstone blocks, pressure plates, tripwire and daylight detectors.
+- [x] **Pressure plates** (plates.ts): stone, every wood, light/heavy weighted, Java detection rules (stone = players and mobs, wood = any entity, weighted = entity count) and 20/10-tick checks. With no redstone dust yet, a plate directly powers the blocks beside it and beside the solid block under it: doors, trapdoors and fence gates open, TNT lights. Iron doors and iron trapdoors open only this way.
+- [ ] **Missing — other signal sources:** levers, buttons, redstone torches, redstone blocks, tripwire, daylight detectors, and redstone dust to carry a signal.
 - [ ] **Missing — logic:** repeaters with delay/locking, comparators with read/compare/subtract modes, observers and scheduled signal updates.
 - [ ] **Catalog/Partial — pistons:** extension/retraction, sticky pistons, block movement, limits and slime/honey interactions. A piston cube is registered but has no actuator logic.
 - [ ] **Missing — hopper transport:** inventory, transfer cooldowns, item suction, directional output and locking.
@@ -195,7 +196,8 @@ References: [Elytra](https://www.minecraft.net/en-us/article/taking-inventory--e
 
 - [ ] **Catalog — Elytra:** equipping, starting/stopping gliding, aerodynamics, collision damage, durability and landing.
 - [ ] **Missing — fireworks:** crafting with stars/dyes/shapes, launching, Elytra propulsion and crossbow use.
-- [ ] **Missing — boats/chest boats/rafts:** placement, buoyancy, passengers, steering, collisions, drops and storage.
+- [x] **Boats** (`boats.ts`): 9 woods, U-shaped recipe, placement on water or land, buoyancy, W/S paddling and A/D turning with Java momentum (0.9 afloat, block slipperiness on land, so ice is fast), break on 5 punches or a fall over 3 blocks, realm sync as a mount.
+- [ ] **Missing — chest boats, bamboo rafts, mob passengers and a second seat.**
 - [ ] **Catalog/Missing — rail travel:** minecarts and their storage/furnace/hopper/TNT/command variants, curved/sloped tracks and powered/detector/activator rails.
 - [ ] **Catalog — compass/clock:** live direction/time, wrong-dimension behavior and item-frame rendering.
 - [ ] **Missing — lodestones/recovery compass:** binding, last-death position and associated item data.

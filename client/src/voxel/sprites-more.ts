@@ -177,3 +177,8 @@ item('book_and_quill', [
   '..dRrRRRRRRdw...', '..dRrRRRRRRdw...', '..dRrRRRRRRdw...', '..dRRRRRRRRdw...', '..dddddddddww...', '...wwwwwwwww....', '................', '................',
 ], { R: 0x5a4a30, r: 0x3a2a18, d: 0x1a1008, w: 0xe8e4d4, W: 0xffffff });
 def('map_item', (t) => { t.fill(0xd8c8a0, 0); t.rect(2, 2, 12, 12, 0xd8c8a0); t.rect(2, 2, 12, 1, 0xb8a880); t.rect(2, 13, 12, 1, 0xb8a880); for (let i = 0; i < 6; i++) t.rect(4 + ((i * 3) % 8), 4 + ((i * 5) % 8), 2, 1, 0x5a8a3a); void from; void sh; void h; void sprite; });
+def('iron_door_item', (t) => {
+  t.fill(0, 0);
+  t.rect(5, 1, 7, 14, 0xc9c9c9); t.rect(5, 1, 7, 1, 0x6e6e6e); t.rect(5, 14, 7, 1, 0x6e6e6e); t.rect(5, 1, 1, 14, 0x6e6e6e); t.rect(11, 1, 1, 14, 0x6e6e6e);
+  t.rect(7, 3, 1, 3, 0x3a3a3a); t.rect(9, 3, 1, 3, 0x3a3a3a); t.rect(7, 9, 3, 1, 0x8a8a8a); t.rect(7, 12, 3, 1, 0x8a8a8a); t.set(10, 8, 0x5a5a5a);
+});

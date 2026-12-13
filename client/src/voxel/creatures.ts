@@ -30,13 +30,13 @@ const VILLAGER_THREATS = new Set(['zombie', 'husk', 'drowned', 'zombie_villager'
 const PETS = new Set(['wolf', 'cat', 'parrot']);
 const HORSES = new Set(['horse', 'donkey', 'mule']);
 const TAMEABLE_MOUNTS = new Set(['horse', 'donkey', 'mule', 'llama', 'trader_llama']);
-const LEASHABLE = (m: Mob): boolean => !m.stats.hostile && m.kind !== 'villager' && m.kind !== 'wandering_trader' && m.kind !== 'bat' && !WATER_MOBS.has(m.kind) && m.kind !== 'cod' && m.kind !== 'salmon';
+const LEASHABLE = (m: Mob): boolean => !m.stats.hostile && m.kind !== 'boat' && m.kind !== 'villager' && m.kind !== 'wandering_trader' && m.kind !== 'bat' && !WATER_MOBS.has(m.kind) && m.kind !== 'cod' && m.kind !== 'salmon';
 const BREEDS_TAMED = new Set(['wolf', 'cat', 'horse', 'donkey', 'llama', 'trader_llama']);
 const FISHLIKE = new Set(['squid', 'dolphin', 'pufferfish', 'tropical_fish', 'tadpole']);
 export const isFishlike = (k: string): boolean => FISHLIKE.has(k);
 export const isCreature = (k: string): boolean => k in ANIMAL_STATS || ['pig', 'cow', 'sheep', 'chicken', 'villager'].includes(k);
 /** Rider seat height above the mount's feet. */
-const SEAT: Record<string, number> = { horse: 0.95, donkey: 0.8, mule: 0.85, pig: 0.55, camel: 1.75, llama: 1.05, trader_llama: 1.05 };
+const SEAT: Record<string, number> = { boat: -0.35, horse: 0.95, donkey: 0.8, mule: 0.85, pig: 0.55, camel: 1.75, llama: 1.05, trader_llama: 1.05 };
 
 // ── Spawning setup ─────────────────────────────────────────────────────────────────────────────
 /** Pick a variant and per-kind state for a freshly spawned (not bred) mob. */
@@ -474,6 +474,8 @@ export function interactMob(m: Mob, h: EntityHost, p: Interactor): boolean {
   if (m.deathTime > 0) return false;
   const s = p.held(), id = s?.id ?? '', b = m.body, baby = m.grow < 0;
   if (id === 'name_tag' && s?.name && m.kind !== 'ender_dragon') { m.customName = s.name; p.consume(); return true; }
+  // Boats: click to get in (not while sneaking, and only one rider).
+  if (m.kind === 'boat') { if (m.rider || p.sneaking) return false; p.mount(m); return true; }
   if (id === 'lead' && !m.leash && LEASHABLE(m)) { m.leash = 'player'; p.consume(); h.sound.play('lead', b.x, b.y, b.z); return true; }
   if (m.leash === 'player') { unleash(m, h, false); p.give({ id: 'lead', n: 1 }); h.sound.play('lead', b.x, b.y, b.z); return true; }
   if (m.kind === 'villager' || m.kind === 'wandering_trader') {
@@ -611,6 +613,7 @@ export function saveCreature(m: Mob): Record<string, unknown> {
   const o: Record<string, unknown> = {}, src = m as unknown as Record<string, unknown>;
   for (const k of SAVE_KEYS) { const v = src[k]; if (v !== undefined && v !== null && v !== 0 && v !== false && !(Array.isArray(v) && !v.length)) o[k] = v; }
   if (Array.isArray(m.leash)) o.leash = m.leash; else if (m.leash === 'player') o.leash = 'player';
+  if (m.kind === 'boat') o.yaw = m.yaw;
   return o;
 }
 export function loadCreature(m: Mob, h: EntityHost, o: Record<string, unknown> | undefined): void {
@@ -618,6 +621,7 @@ export function loadCreature(m: Mob, h: EntityHost, o: Record<string, unknown> |
   const dst = m as unknown as Record<string, unknown>;
   for (const k of SAVE_KEYS) if (k in o) dst[k] = o[k];
   if (o.leash) m.leash = o.leash as Mob['leash'];
+  if (typeof o.yaw === 'number') { m.yaw = m.pYaw = o.yaw; }
   if (m.kind === 'slime') m.setSize(h, m.size);
   m.setGrow(h, m.grow); m.rebuild(h);
 }

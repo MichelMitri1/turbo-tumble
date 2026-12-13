@@ -28,14 +28,30 @@ function mediapipeWasm(): Plugin {
   };
 }
 
+/** Punchline Press's big screen: cross-origin isolation so its neural narrator can use threads (same headers as the server). */
+function isolatedPages(): Plugin {
+  return {
+    name: 'isolated-pages',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (/^\/(punchline-press|out-of-context|roundabout|dead-wrong|tough-crowd|slingularity|spinnacle|bar-fight)\/?(index\.html)?(\?|$)/.test(req.url ?? '')) res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+        // Workers started from an isolated page must carry COEP too (harmless everywhere else).
+        if (res.hasHeader('Cross-Origin-Opener-Policy') || /worker/.test(String(req.headers['sec-fetch-dest'] ?? ''))) res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [mediapipeWasm(), httpsLan(fileURLToPath(new URL('./.cert', import.meta.url)))],
+  plugins: [mediapipeWasm(), isolatedPages(), httpsLan(fileURLToPath(new URL('./.cert', import.meta.url)))],
   // Workers as ES modules in the build too (as in dev): Padel's pose worker.
   worker: { format: 'es' },
   resolve: {
     alias: { '@shared': fileURLToPath(new URL('../shared/src', import.meta.url)) },
   },
-  server: { port: 5173, host: true, fs: { allow: ['..'] } },
+  // allowedHosts: `npm run share`'s public tunnel (https://<random>.trycloudflare.com).
+  server: { port: 5173, host: true, allowedHosts: ['.trycloudflare.com'], fs: { allow: ['..'] } },
   // The main chunk is ~5 MB, mostly Rapier's inlined WebAssembly (revisit in Phase 8).
   build: {
     target: 'es2022',
@@ -66,6 +82,26 @@ export default defineConfig({
         bloodwork: fileURLToPath(new URL('./bloodwork/index.html', import.meta.url)),
         hillbreaker: fileURLToPath(new URL('./hillbreaker/index.html', import.meta.url)),
         blockhollow: fileURLToPath(new URL('./blockhollow/index.html', import.meta.url)),
+        'punchline-press': fileURLToPath(new URL('./punchline-press/index.html', import.meta.url)),
+        'punchline-press-play': fileURLToPath(new URL('./punchline-press/play/index.html', import.meta.url)),
+        'out-of-context': fileURLToPath(new URL('./out-of-context/index.html', import.meta.url)),
+        'out-of-context-play': fileURLToPath(new URL('./out-of-context/play/index.html', import.meta.url)),
+        roundabout: fileURLToPath(new URL('./roundabout/index.html', import.meta.url)),
+        'roundabout-play': fileURLToPath(new URL('./roundabout/play/index.html', import.meta.url)),
+        racket: fileURLToPath(new URL('./racket/index.html', import.meta.url)),
+        'racket-play': fileURLToPath(new URL('./racket/play/index.html', import.meta.url)),
+        'dead-wrong': fileURLToPath(new URL('./dead-wrong/index.html', import.meta.url)),
+        'dead-wrong-play': fileURLToPath(new URL('./dead-wrong/play/index.html', import.meta.url)),
+        'tough-crowd': fileURLToPath(new URL('./tough-crowd/index.html', import.meta.url)),
+        'tough-crowd-play': fileURLToPath(new URL('./tough-crowd/play/index.html', import.meta.url)),
+        spinnacle: fileURLToPath(new URL('./spinnacle/index.html', import.meta.url)),
+        'spinnacle-play': fileURLToPath(new URL('./spinnacle/play/index.html', import.meta.url)),
+        'bar-fight': fileURLToPath(new URL('./bar-fight/index.html', import.meta.url)),
+        'bar-fight-play': fileURLToPath(new URL('./bar-fight/play/index.html', import.meta.url)),
+        'live-fire': fileURLToPath(new URL('./live-fire/index.html', import.meta.url)),
+        'live-fire-play': fileURLToPath(new URL('./live-fire/play/index.html', import.meta.url)),
+        slingularity: fileURLToPath(new URL('./slingularity/index.html', import.meta.url)),
+        'slingularity-play': fileURLToPath(new URL('./slingularity/play/index.html', import.meta.url)),
       },
     },
   },

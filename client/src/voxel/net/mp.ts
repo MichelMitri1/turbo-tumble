@@ -36,6 +36,7 @@ import type { Hud } from '../ui/hud';
 import type { Screens } from '../ui/screens';
 import type { DecorSave, DimensionSave } from '../storage';
 import type { Profile } from './realms-api';
+import type { SiteMsg } from '../disasters';
 
 /** What the game lends the realm connection. */
 export interface MpGame {
@@ -49,9 +50,13 @@ export interface MpGame {
   blastPlayer(x: number, y: number, z: number, power: number): void;
   playerSave(): PlayerSave;
   closed(reason: string): void;
+  /** Natural disasters: another player's site, and a player leaving. */
+  site?(from: string, m: SiteMsg): void; gone?(sid: string): void;
   releaseMouse(): void; lock(): void;
+  /** A chat command such as /ai: true if it was handled here (and isn't sent as chat). */
+  command?(text: string): boolean;
 }
-interface Peer extends BhPeer { avatar?: Avatar; proxy?: Proxy }
+interface Peer extends BhPeer { avatar?: Avatar; proxy?: Proxy; /** Last known spot (any dimension), for teleporting to them. */ at?: { dim: Dim; pos: [number, number, number]; alive: boolean } }
 type NetDim = { edits: Map<number, Map<number, number>>; be: Map<string, unknown>; decor: Map<string, DecorSave> };
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
@@ -63,7 +68,7 @@ const FLAGS = ['sheared', 'saddled', 'tamed', 'sitting', 'sleepy', 'hanging', 't
 /** What a puppet needs to look right (sent when it changes). */
 function lookOf(m: Mob): MobLook {
   let f = 0; FLAGS.forEach((k, i) => { if (m[k]) f |= 1 << i; });
-  if (m.rolled > 0) f |= 128; if (m.rider) f |= 256; if (m.fire > 0) f |= 512; if (m.love > 0) f |= 1024;
+  if (m.rolled > 0) f |= 128; if (m.rider) f |= 256; if (m.fire > 0) f |= 512; if (m.love > 0) f |= 1024; if (m.charged) f |= 2048; if (m.blood) f |= 4096;
   const o: MobLook = { k: m.kind, f };
   if (m.variant) o.v = m.variant; if (m.prof) o.p = m.prof; if (m.grow) o.g = m.grow < 0 ? -1 : 0; if (m.kind === 'slime' || m.kind === 'magma_cube') o.s = m.size;
   if (m.customName) o.n = m.customName; if (m.held) o.h = m.held; if (m.hArmor) o.ar = m.hArmor;
@@ -71,7 +76,7 @@ function lookOf(m: Mob): MobLook {
 }
 function applyLook(m: Mob, h: Entities['h'], o: MobLook): void {
   FLAGS.forEach((k, i) => { (m as unknown as Record<string, boolean>)[k] = !!(o.f & (1 << i)); });
-  m.rolled = o.f & 128 ? 20 : 0; m.rider = !!(o.f & 256); m.fire = o.f & 512 ? 20 : 0; m.love = o.f & 1024 ? 20 : 0;
+  m.rolled = o.f & 128 ? 20 : 0; m.rider = !!(o.f & 256); m.fire = o.f & 512 ? 20 : 0; m.love = o.f & 1024 ? 20 : 0; m.charged = !!(o.f & 2048); m.blood = !!(o.f & 4096);
   m.variant = o.v; if (m.kind === 'villager' || m.kind === 'zombie_villager') m.prof = o.p;
   if ((o.s ?? 1) !== m.size && (m.kind === 'slime' || m.kind === 'magma_cube')) m.setSize(h, o.s ?? 1);
   const grow = o.g ? -24000 : 0; if ((grow < 0) !== (m.grow < 0)) m.setGrow(h, grow);
@@ -151,7 +156,7 @@ export class Online {
     this.tabEl = document.createElement('div'); this.tabEl.className = 'bh-tab'; this.tabEl.hidden = true;
     this.input.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter') { const t = this.input.value.trim(); if (t) this.room.send(BhMsg.Chat, { text: t }); this.closeChat(); }
+      if (e.key === 'Enter') { const t = this.input.value.trim(); this.closeChat(); if (t && !(t.startsWith('/') && this.g?.command?.(t))) this.room.send(BhMsg.Chat, { text: t }); }
       else if (e.key === 'Escape') { e.preventDefault(); this.closeChat(); }
     });
     const on = (type: string): void => { room.onMessage(type, (m: unknown) => { if (this.g) this.handle(type, m); else this.queue.push([type, m]); }); };
@@ -228,6 +233,11 @@ export class Online {
   /** Who runs a furnace / campfire: whoever has it open, else the authority. */
   ticksBe(key: string): boolean { const by = this.locks.get(`${this.dim}|${key}`); return by ? by === this.sid : this.authority; }
   /** Our death, for everyone's chat. */
+  /** Everyone else in the realm, with where they are (if we've heard). */
+  players(): { sid: string; name: string; dim: Dim; known: boolean }[] { return [...this.peers.values()].map((p) => ({ sid: p.sid, name: p.name, dim: p.at?.dim ?? p.dim, known: !!p.at?.alive })); }
+  locate(sid: string): { name: string; dim: Dim; pos: [number, number, number] } | null { const p = this.peers.get(sid); return p?.at?.alive ? { name: p.name, dim: p.at.dim, pos: [...p.at.pos] } : null; }
+  /** A line for everyone's chat, after our name ("Alice teleported to Bob"). */
+  announce(text: string): void { this.room.send(BhMsg.Died, { text }); }
   died(msg: string): void { this.room.send(BhMsg.Died, { text: msg.replace(/^You were /, 'was ').replace(/^You /, '') }); }
   get pvp(): boolean { return this.welcome.realm.pvp !== false; }
   net: EntityNet = ((me: Online): EntityNet => ({
@@ -269,6 +279,8 @@ export class Online {
     }
     this.focus = best;
   }
+  /** Our natural disaster's site, for the others in this dimension. */
+  site(m: SiteMsg): void { this.room.send(BhMsg.Fx, { k: 'site', ...m, dim: this.dim }); }
   fx(f: { k: 'boom'; x: number; y: number; z: number; p: number } | { k: 'bolt'; x: number; y: number; z: number }): void { this.room.send(BhMsg.Fx, { ...f, dim: this.dim }); }
   netUse(m: Mob, slot: number): void {
     const g = this.g!, held = g.player.inv[slot], req = ++this.req; this.uses.set(req, slot);
@@ -563,7 +575,7 @@ export class Online {
         else this.peers.set(p.sid, { ...p });
         this.drawTab(); break;
       }
-      case BhMsg.Gone: { const sid = (msg as { sid: string }).sid, p = this.peers.get(sid); p?.avatar?.dispose(); this.peers.delete(sid); this.dropPeer(sid); this.drawTab(); break; }
+      case BhMsg.Gone: { const sid = (msg as { sid: string }).sid, p = this.peers.get(sid); p?.avatar?.dispose(); this.peers.delete(sid); this.dropPeer(sid); g.gone?.(sid); this.drawTab(); break; }
       case BhMsg.Auth: {
         const a = msg as BhAuth, was = this.auth[a.dim] === this.sid; this.auth[a.dim] = a.sid;
         if (a.dim !== this.dim) break;
@@ -573,6 +585,7 @@ export class Online {
       }
       case BhMsg.Pose: {
         const p = msg as BhPose & { sid: string }, peer = this.peers.get(p.sid); if (!peer) break;
+        peer.at = { dim: p.dim, pos: [p.x, p.y, p.z], alive: !!(p.flags & 1) };
         if (peer.dim !== p.dim) { peer.dim = p.dim; peer.avatar?.dispose(); peer.avatar = undefined; peer.proxy = undefined; }
         if (p.dim !== this.dim) break;
         if (!peer.avatar) peer.avatar = new Avatar(g.r, peer.pid, peer.name);
@@ -634,6 +647,7 @@ export class Online {
       case BhMsg.Fx: {
         const f = msg as BhFx; if (f.dim !== this.dim) break;
         if (f.k === 'boom') { g.particles.explosion(f.x, f.y, f.z, f.p); g.sound.play('explode', f.x, f.y, f.z, 1, 0.9); g.blastPlayer(f.x, f.y, f.z, f.p); }
+        else if (f.k === 'site') g.site?.(f.from ?? '', { slot: f.slot, kind: f.kind as SiteMsg['kind'], x: f.x, z: f.z });
         else if (f.k === 'bolt') { const l = new Lightning(g.ents, f.x, f.y, f.z, true); this.bolts.add(l); g.ents.add(l); }
         else if (f.k === 'ents') {
           const from = f.from ?? '';
@@ -677,6 +691,8 @@ export class Online {
   private sync(): void { this.drawTab(); this.line(`<span class="sys">Joined ${esc(this.welcome.realm.name)} — T to chat, Tab for players</span>`); }
 
   // ── Chat and player list ────────────────────────────────────────────────────────────────────────
+  /** A line in our own chat only (command replies). */
+  print(html: string): void { this.line(html); }
   private line(html: string): void {
     const el = document.createElement('div'); el.innerHTML = html; this.logEl.append(el); this.lines.push({ el, t: performance.now() });
     while (this.lines.length > 60) this.lines.shift()!.el.remove();

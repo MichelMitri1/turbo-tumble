@@ -24,7 +24,18 @@ import { StickyRoom } from './rooms/StickyRoom';
 import { StarfallRoom } from './rooms/StarfallRoom';
 import { VeloraRoom } from './rooms/VeloraRoom';
 import { BlockhollowRoom } from './rooms/BlockhollowRoom';
+import { PressRoom } from './rooms/PressRoom';
+import { OocRoom } from './rooms/OocRoom';
+import { RoundaboutRoom } from './rooms/RoundaboutRoom';
+import { RacketRoom } from './rooms/RacketRoom';
+import { DeadRoom } from './rooms/DeadRoom';
+import { CrowdRoom } from './rooms/CrowdRoom';
+import { SpinRoom } from './rooms/SpinRoom';
+import { BarRoom } from './rooms/BarRoom';
+import { LiveFireRoom } from './rooms/LiveFireRoom';
+import { SlingRoom } from './rooms/SlingRoom';
 import { realmsHttp } from './blockhollow/realms';
+import { aiHttp } from './blockhollow/ai';
 import { BH_ROOM } from '../../client/src/voxel/net/protocol';
 import { KK_ROOM } from '../../client/src/kittens/net/protocol';
 import { CF_ROOM } from '../../client/src/arena/net/protocol';
@@ -41,6 +52,16 @@ import { DT_ROOM } from '../../client/src/darts/net/protocol';
 import { SJ_ROOM } from '../../client/src/sticky/net/protocol';
 import { SF_ROOM } from '../../client/src/starfall/net/protocol';
 import { VL_ROOM } from '../../client/src/velora/net/protocol';
+import { PP_ROOM } from '../../client/src/press/protocol';
+import { OC_ROOM } from '../../client/src/ooc/protocol';
+import { RB_ROOM as ROUNDABOUT_ROOM } from '../../client/src/roundabout/protocol';
+import { RK_ROOM } from '../../client/src/racket/protocol';
+import { DW_ROOM } from '../../client/src/dead/protocol';
+import { TC_ROOM } from '../../client/src/crowd/protocol';
+import { SP_ROOM } from '../../client/src/spin/protocol';
+import { BF_ROOM } from '../../client/src/bars/protocol';
+import { LF_ROOM } from '../../client/src/live/protocol';
+import { SG_ROOM } from '../../client/src/sling/protocol';
 import { LAN_MODE, lanAddresses } from './lan';
 
 /**
@@ -56,6 +77,7 @@ const dist = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../client
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
   '.css': 'text/css',
   '.wasm': 'application/wasm',
   '.glb': 'model/gltf-binary',
@@ -79,6 +101,8 @@ interface ExpressLike {
   use(handler: (req: IncomingMessage, res: ServerResponse, next: Next) => void): void;
 }
 
+const ISOLATED_PAGES = /^\/(punchline-press|out-of-context|roundabout|dead-wrong|tough-crowd|slingularity|spinnacle|bar-fight)\/?(index\.html)?$/;
+
 /** Minimal static file handler for client/dist: one page per game, plus the hub at /. */
 function serveClient(req: IncomingMessage, res: ServerResponse, next: Next): void {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
@@ -94,6 +118,11 @@ function serveClient(req: IncomingMessage, res: ServerResponse, next: Next): voi
   }
   if (!existsSync(file)) return next();
   res.setHeader('Content-Type', MIME[extname(file)] ?? 'application/octet-stream');
+  // Punchline Press's big screen runs its neural narrator multi-threaded, which needs cross-origin isolation.
+  // Workers it starts must carry COEP too; scripts always do, since the browser may reuse a cached
+  // script response to start a worker. (COEP on a non-page response changes nothing else.)
+  if (ISOLATED_PAGES.test(url.pathname)) res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  if (ISOLATED_PAGES.test(url.pathname) || extname(file) !== '.html') res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
   if (file.includes(`${join('dist', 'assets')}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   let body: Buffer = readFileSync(file);
   if (COMPRESSIBLE.has(extname(file)) && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) {
@@ -107,7 +136,7 @@ function serveClient(req: IncomingMessage, res: ServerResponse, next: Next): voi
 }
 
 /** Text, JS, wasm and glTF compress 2–10×; images are already compressed. */
-const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.wasm', '.glb', '.svg', '.md']);
+const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.wasm', '.glb', '.svg', '.md']);
 const gzipCache = new Map<string, Buffer>();
 
 await initPhysics();
@@ -121,6 +150,8 @@ const server = new Server({
       res.end(JSON.stringify({ ok: true, game: 'turbo-tumble', protocol: PROTOCOL_VERSION, ...(LAN_MODE ? { lan: lanAddresses(), port } : {}) }));
     });
     // Blockhollow realms: list / create / delete.
+    // Blockhollow /ai: build plans from Claude (needs ANTHROPIC_API_KEY). Before realms, which 404s other /bh/ paths.
+    app.use(aiHttp);
     app.use(realmsHttp);
     if (existsSync(join(dist, 'index.html'))) app.use(serveClient);
   },
@@ -143,6 +174,16 @@ server.define(DT_ROOM, DartsRoom);
 server.define(SJ_ROOM, StickyRoom);
 server.define(SF_ROOM, StarfallRoom);
 server.define(VL_ROOM, VeloraRoom);
+server.define(PP_ROOM, PressRoom);
+server.define(OC_ROOM, OocRoom);
+server.define(ROUNDABOUT_ROOM, RoundaboutRoom);
+server.define(RK_ROOM, RacketRoom);
+server.define(DW_ROOM, DeadRoom);
+server.define(TC_ROOM, CrowdRoom);
+server.define(SP_ROOM, SpinRoom);
+server.define(BF_ROOM, BarRoom);
+server.define(LF_ROOM, LiveFireRoom);
+server.define(SG_ROOM, SlingRoom);
 // One room per live realm: everyone joining realm ABC123 lands in the same room.
 server.define(BH_ROOM, BlockhollowRoom).filterBy(['realm']);
 

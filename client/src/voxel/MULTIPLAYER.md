@@ -7,6 +7,7 @@ Realms are worlds stored on the game server, so friends can play in them togethe
 - **Online.** Open the live site and go to **Realms (Multiplayer)**, then **Create Realm**. The realm code appears in the pause menu (Esc). Friends open the same site and use **Realms → Join with Code**. After their first visit, the realm is listed under **Joined Realms**.
 - **LAN.** Run `npm run lan` on one computer. Everyone on the same Wi-Fi opens the address shown in the Realms tab, e.g. `http://192.168.1.20:2567/blockhollow/`. Realms made on a LAN server are stored on that computer.
 - **Controls.** T, Enter or / opens chat. Holding Tab shows the player list with the realm code.
+- **Teleport to a friend.** Press Esc, then **Teleport to Player...**, and pick a name. This works across dimensions. If they're flying, you land on the ground under them. Everyone sees "Alice teleported to Bob" in chat.
 
 ## Whose world is whose
 

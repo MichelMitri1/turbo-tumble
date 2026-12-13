@@ -172,6 +172,7 @@ export class Lightning extends Entity {
       this.hit.add(m);
       const into = m.kind === 'pig' ? 'zombified_piglin' : m.kind === 'villager' ? 'witch' : null;
       if (into) { m.dead = true; const n = this.ents.add(new Mob(h, into, mb.x, mb.y, mb.z)); n.yaw = m.yaw; h.particles.smoke(mb.x, mb.y + 1, mb.z, 12, 0.3, 0.3); continue; }
+      if (m.kind === 'creeper') m.charged = true;
       m.hurtTime = 0; m.hurt(h, LIGHTNING_DAMAGE, b.x, b.z, 0); m.ignite(160);
     }
     const pb = p.body;

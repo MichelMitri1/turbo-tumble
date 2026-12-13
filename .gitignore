@@ -6,3 +6,5 @@ smoke-out/
 tools/.scratch/
 client/.cert/
 server/data/
+.env
+.env.*

@@ -11,6 +11,7 @@ import { chestPlacement, joinChest, chestHalves, chestKey } from './chests';
 import { FDX, FDZ, type Sim } from './sim';
 import { FishingHook } from './fishing-hook';
 import { Orb, Mob, type Entities } from './entities';
+import { boatWood, boatSpot } from './boats';
 import { interactMob, rally, seat, boostPig, completeTrade, fromBucket, type Interactor } from './creatures';
 import { price, covers, type Offer } from './animals';
 import { ThrownTrident } from './weapons';
@@ -446,7 +447,7 @@ export class Player {
     }else this.bowCharge=0;
     this.blocking=false;
     const shieldSlot=this.shieldSlot();
-    const mainAction=!!main&&(!!items[main.id]?.block||!!items[main.id]?.armor||!!items[main.id]?.food||main.id.includes('bucket')||main.id==='flint_and_steel'||main.id==='eye_of_ender'||main.id==='ender_pearl'||main.id==='experience_bottle'||items[main.id]?.tool?.kind==='hoe');
+    const mainAction=!!main&&(!!items[main.id]?.block||!!items[main.id]?.armor||!!items[main.id]?.food||main.id.includes('bucket')||!!boatWood(main.id)||main.id==='flint_and_steel'||main.id==='eye_of_ender'||main.id==='ender_pearl'||main.id==='experience_bottle'||items[main.id]?.tool?.kind==='hoe');
     if(inp.right&&shieldSlot>=0&&this.shieldCooldown===0&&(!mainAction||main?.id==='shield'||this.blockTicks>0)&&!(this.target&&!this.sneaking&&this.usable(this.target))){this.blocking=true;this.blockTicks++;return;}
     this.blockTicks=0;
     if (inp.right && (inp.rightHit || this.useDelay === 0)) { let used=this.use();if(!used&&off&&main?.id!=='shield'){this.usingOffhand=true;try{used=this.use();}finally{this.usingOffhand=false;}}if(!used&&shieldSlot>=0&&this.shieldCooldown===0){this.blocking=true;this.blockTicks=1;return;}if(used||inp.rightHit)this.useDelay=4; }
@@ -627,7 +628,7 @@ export class Player {
   mount(m: Mob): void {
     if (this.vehicle) this.dismount();
     this.vehicle = m; m.rider = true; m.ctrl.yaw = this.yaw + Math.PI; m.walking = false; this.flying = false;
-    seat(m, this.c.ents.h); this.c.sound.play(m.kind === 'pig' ? 'saddle' : 'horse', m.body.x, m.body.y, m.body.z, 0.6);
+    seat(m, this.c.ents.h); if (m.kind === 'boat') this.c.sound.block('wood', 'place', m.body.x, m.body.y, m.body.z); else this.c.sound.play(m.kind === 'pig' ? 'saddle' : 'horse', m.body.x, m.body.y, m.body.z, 0.6);
   }
   /** Step off to the side of the mount (wherever there is room). */
   dismount(): void {
@@ -686,7 +687,7 @@ export class Player {
   }
 
   /** Is the targeted block something you right-click to operate? */
-  private usable(hit: Hit): boolean { const id = hit.v >> 4; return id === B.crafting_table || id === B.furnace || id === B.chest || id === B.enchanting_table || id === B.grindstone || id === B.anvil || id === B.chipped_anvil || id === B.damaged_anvil || (defs[id].key.endsWith('_door')||defs[id].key.endsWith('_trapdoor')||defs[id].key.endsWith('_fence_gate')) || id === B.bed || (id === B.tnt && this.heldId() === 'flint_and_steel') || (id === B.campfire && this.campfireUse(hit.v)); }
+  private usable(hit: Hit): boolean { const id = hit.v >> 4; return id === B.crafting_table || id === B.furnace || id === B.chest || id === B.enchanting_table || id === B.grindstone || id === B.anvil || id === B.chipped_anvil || id === B.damaged_anvil || ((defs[id].key.endsWith('_door')||defs[id].key.endsWith('_trapdoor')||defs[id].key.endsWith('_fence_gate'))&&!defs[id].key.startsWith('iron_')) || id === B.bed || (id === B.tnt && this.heldId() === 'flint_and_steel') || (id === B.campfire && this.campfireUse(hit.v)); }
   /** Right click on a campfire: add raw food, douse it with a shovel or water, or light it. */
   private campfireUse(v: number): boolean { const id = this.heldId() ?? '', lit = !!(v & 4); return (!!CAMPFIRE_COOK[id]) || (lit && (items[id]?.tool?.kind === 'shovel' || id === 'water_bucket')) || (!lit && (id === 'flint_and_steel' || id === 'fire_charge')); }
   private consume(): void { if (!this.creative) { take(this.inv, this.usingOffhand?EQUIP.offhand:this.selected); } this.c.hud.hotbar(this.inv, this.selected); }
@@ -695,6 +696,14 @@ export class Player {
     const c = this.c, w = c.world, hit = this.target, s = this.held(), def = s ? items[s.id] : null;
     if (hit && !this.sneaking && this.usable(hit)) { this.operate(hit); this.startSwing(); return true; }
     if(s&&def?.armor){const index=def.armor.slot;if(!this.creative&&levelOf(this.inv[index],'binding_curse'))return false;[this.inv[this.usingOffhand?EQUIP.offhand:this.selected],this.inv[index]]=[this.inv[index],s];c.sound.play('equip');c.hud.hotbar(this.inv,this.selected);return true;}
+    // Boats go on water (aimed through it) or on top of a block, facing where you look.
+    const wood = boatWood(def?.id);
+    if (wood) {
+      const [ex, ey, ez] = this.eyePos(), [dx, dy, dz] = this.look(), fh = w.ray(ex, ey, ez, dx, dy, dz, 5, true), at = fh && boatSpot(c.ents.h, fh);
+      if (!at) return false;
+      const m = new Mob(c.ents.h, 'boat', at[0], at[1], at[2]); m.variant = wood; m.rebuild(c.ents.h); m.yaw = m.pYaw = this.yaw + Math.PI;
+      c.ents.add(m); c.sound.block('wood', 'place', at[0], at[1], at[2]); this.consume(); this.startSwing(); return true;
+    }
     // Buckets work on fluids, which the normal target ray ignores.
     if (def && FISH_BUCKET[def.id]) {
       // Empty a mob bucket: water plus the mob it held.

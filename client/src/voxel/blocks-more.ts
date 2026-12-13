@@ -1,5 +1,5 @@
 /** Block definitions beyond the starter set: every wood, the Nether, the End, caves, oceans, dyes, machines. */
-import { add, rock, soil, wood, plant, one, rotBox, texList, type BlockDef, type Box, type Stack } from './blocks';
+import { add, defs, rock, soil, wood, plant, one, rotBox, texList, type BlockDef, type Box, type Stack } from './blocks';
 import { L } from './textures';
 import { DYES } from './textures-more';
 import './sprites-more';
@@ -269,5 +269,18 @@ export function defineMore(): void {
   add('campfire', 'Campfire', ['campfire_log_end', 'campfire_log_end', 'campfire_log'], { ...wood(2), flammable: false, shape: 'boxes', opaque: false, opacity: 0, emit: 15, texMode: 'meta',
     metaTex: Array.from({ length: 8 }, (_, m) => texList(m & 4 ? ['campfire_log_end', 'campfire_log_end', 'campfire_log_lit'] : ['campfire_log_end', 'campfire_log_end', 'campfire_log'])),
     boxes: campBoxes, collision: () => [[0, 0, 0, 16, 7, 16]], select: () => [0, 0, 0, 16, 7, 16], drops: () => [{ id: 'charcoal', n: 2 }] });
+  // Pressure plates (see plates.ts): meta is the signal; any signal draws the plate pressed in.
+  const plateBoxes = (m: number): Box[] => [[1, 0, 1, 15, m ? 0.5 : 1, 15]];
+  const plate = { shape: 'boxes' as const, opaque: false, opacity: 0, solid: false, boxes: plateBoxes, select: (m: number): Box => plateBoxes(m)[0] };
+  Object.assign(defs[defs.findIndex((d) => d.key === 'stone_pressure_plate')], rock(0.5, 0), plate);
+  for (const w of WOOD_KINDS) add(`${w}_pressure_plate`, `${cap(w)} Pressure Plate`, `${w}_planks`, { ...wood(0.5), flammable: false, ...plate });
+  add('light_weighted_pressure_plate', 'Light Weighted Pressure Plate', 'gold_block', { ...rock(0.5, 0), ...plate });
+  add('heavy_weighted_pressure_plate', 'Heavy Weighted Pressure Plate', 'iron_block', { ...rock(0.5, 0), ...plate });
+  // Iron doors and trapdoors: only power (a plate) opens them.
+  add('iron_door', 'Iron Door', 'iron_door_bottom', {
+    ...rock(5, 0), shape: 'boxes', opaque: false, opacity: 0, cutout: true, texMode: 'meta', item: 'iron_door', connects: true, door: true,
+    metaTex: Array.from({ length: 16 }, (_, m) => texList(m & 8 ? 'iron_door_top' : 'iron_door_bottom')), boxes: (m, conn) => [doorBox(m, conn)], drops: () => one('iron_door'),
+  });
+  add('iron_trapdoor', 'Iron Trapdoor', 'iron_trapdoor', { ...rock(5, 0), shape: 'boxes', opaque: false, opacity: 0, cutout: true, boxes: (m) => [m & 4 ? rotBox([0, 0, 13, 16, 16, 16], m & 3) : m & 8 ? [0, 13, 0, 16, 16, 16] : [0, 0, 0, 16, 3, 16]] });
   void L;
 }

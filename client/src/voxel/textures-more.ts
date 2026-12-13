@@ -321,3 +321,24 @@ const crack = (t: Tile, s: number, n: number): void => { for (let i = 0; i < n; 
 def('chipped_anvil_top', (t, s) => { t.copy(from('anvil_top')); crack(t, s, 2); });
 def('damaged_anvil_top', (t, s) => { t.copy(from('anvil_top')); crack(t, s, 5); t.rect(4, 6, 2, 3, 0x2a2a2a); });
 def('frosted_ice', (t, s) => { t.copy(from('ice')); for (let i = 0; i < 9; i++) { const x0 = Math.floor(h(s, i, 50) * 14), y0 = Math.floor(h(s, i, 51) * 14); t.set(x0, y0, 0xeef6ff, 230); t.set(x0 + 1, y0, 0xd6e8ff, 210); t.set(x0, y0 + 1, 0xd6e8ff, 210); } });
+// Iron door and trapdoor: riveted grey plates; the top half and the trapdoor have little windows.
+const ironPlate = (t: Tile, s: number): void => {
+  t.each((x, y) => sh(0xc9c9c9, 0.97 + h(s, x, y) * 0.05));
+  t.each((x) => (x === 0 || x === 15 ? 0x6e6e6e : x === 1 || x === 14 ? 0xe4e4e4 : null));
+  for (const x of [5, 10]) for (let y = 0; y < 16; y++) t.set(x, y, 0xa8a8a8);
+};
+def('iron_door_top', (t, s) => {
+  ironPlate(t, s); t.rect(0, 0, 16, 1, 0x6e6e6e);
+  for (const x0 of [2, 7, 11]) { const w = x0 === 7 ? 2 : 3; t.rect(x0 - 1, 2, w + 2, 7, 0x8a8a8a); for (let y = 3; y < 8; y++) for (let x = x0; x < x0 + w; x++) t.clear(x, y); }
+  for (const [x, y] of [[2, 11], [13, 11], [2, 14], [13, 14]]) t.set(x, y, 0x7a7a7a);
+});
+def('iron_door_bottom', (t, s) => {
+  ironPlate(t, s); t.rect(0, 15, 16, 1, 0x6e6e6e);
+  t.rect(3, 3, 10, 1, 0x8a8a8a); t.rect(3, 9, 10, 1, 0x8a8a8a);
+  for (const [x, y] of [[2, 1], [13, 1], [2, 13], [13, 13], [2, 7], [13, 7]]) t.set(x, y, 0x7a7a7a);
+  t.rect(12, 5, 2, 2, 0x5a5a5a);
+});
+def('iron_trapdoor', (t, s) => {
+  ironPlate(t, s); t.each((_x, y) => (y === 0 || y === 15 ? 0x6e6e6e : null));
+  for (const [x0, y0] of [[2, 2], [9, 2], [2, 9], [9, 9]]) { t.rect(x0 - 1, y0 - 1, 7, 7, 0x8a8a8a); for (let y = y0; y < y0 + 5; y++) for (let x = x0; x < x0 + 5; x++) if ((x + y) % 2 === 0) t.clear(x, y); }
+});

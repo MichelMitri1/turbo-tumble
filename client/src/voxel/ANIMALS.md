@@ -39,6 +39,11 @@ This covers the passive and neutral mobs, breeding, taming, riding and villager 
   - Horse stats are rolled as in Java, and foals average both parents with a fresh roll.
   - Saddles and horse armor work. Holding Space charges a jump; on a camel it charges a dash.
   - Pigs are steered with a carrot on a stick.
+- **Boats** (`boats.ts`, a Mob of kind `boat` whose variant is the wood, so it saves and syncs like a mount)
+  - Five planks in a U make one, in any of 9 woods. Right-click water (or the top of a block) to place it facing where you look; right-click it to get in, Shift to get out.
+  - W paddles (8 m/s on water), S backs off, A/D turn and the camera turns with the boat. Momentum is Java's: 0.9 afloat or in the air, and on land the block's slipperiness, so on packed or blue ice it goes much faster.
+  - About five quick punches (or one strong hit, or any hit in creative) break it into the boat item. Falling more than 3 blocks onto land wrecks it into 3 planks and 2 sticks; lava burns it.
+  - Test: `SCRIPT=bh-scn-boats.mjs node tools/bh-shots.mjs 'auto=1&r=2'`.
 - **Leads:** you can leash a mob and tie it to a fence. The lead snaps beyond 10 blocks.
 - **Villagers**
   - A villager claims a free workstation within 8 blocks.

@@ -1,7 +1,7 @@
 /** Items, foods, recipes and smelting for the expanded block set. */
 import { reg, food, shaped, shapeless, items, SMELT, TAGS } from './items';
 import { DYES } from './textures-more';
-import { WOOD_KINDS } from './wood-kinds';
+import { WOOD_KINDS, BOAT_WOODS } from './wood-kinds';
 import { byKey } from './blocks';
 import { defineAnimalItems } from './items-animals';
 
@@ -50,7 +50,13 @@ export function defineMoreItems(): void {
     shaped(`${w}_slab`, 6, ['ppp'], { p: `${w}_planks` }); shaped(`${w}_stairs`, 4, ['p  ', 'pp ', 'ppp'], { p: `${w}_planks` });
     shaped(`${w}_fence`, 3, ['psp', 'psp'], { p: `${w}_planks`, s: 'stick' }); shaped(`${w}_fence_gate`, 1, ['sps', 'sps'], { p: `${w}_planks`, s: 'stick' });
     shaped(`${w}_door`, 3, ['pp', 'pp', 'pp'], { p: `${w}_planks` }); shaped(`${w}_trapdoor`, 2, ['ppp', 'ppp'], { p: `${w}_planks` });
+    shaped(`${w}_pressure_plate`, 1, ['pp'], { p: `${w}_planks` }); const plate = items[`${w}_pressure_plate`]; if (plate && w !== 'crimson' && w !== 'warped') plate.fuel = 300;
   }
+  // Pressure plates and the iron door/trapdoor they open.
+  shaped('stone_pressure_plate', 1, ['ss'], { s: 'stone' }); shaped('light_weighted_pressure_plate', 1, ['gg'], { g: 'gold_ingot' }); shaped('heavy_weighted_pressure_plate', 1, ['ii'], { i: 'iron_ingot' });
+  shaped('iron_door', 3, ['ii', 'ii', 'ii'], { i: 'iron_ingot' }); shaped('iron_trapdoor', 1, ['ii', 'ii'], { i: 'iron_ingot' });
+  // Boats: five planks in a U. They burn for 60 s.
+  for (const w of BOAT_WOODS) { reg(`${w}_boat`, `${w.split('_').map((x) => x[0].toUpperCase() + x.slice(1)).join(' ')} Boat`, `${w}_boat`, { stack: 1, fuel: 1200 }); shaped(`${w}_boat`, 1, ['p p', 'ppp'], { p: `${w}_planks` }); }
   const stoney: [string, string][] = [['stone', 'stone'], ['smooth_stone', 'smooth_stone'], ['mossy_cobblestone', 'mossy_cobblestone'], ['mossy_stone_brick', 'mossy_stone_bricks'], ['granite', 'granite'], ['diorite', 'diorite'], ['andesite', 'andesite'], ['cobbled_deepslate', 'cobbled_deepslate'], ['deepslate_brick', 'deepslate_bricks'], ['deepslate_tile', 'deepslate_tiles'], ['polished_deepslate', 'polished_deepslate'], ['red_sandstone', 'red_sandstone'], ['smooth_sandstone', 'smooth_sandstone'], ['quartz', 'quartz_block'], ['purpur', 'purpur_block'], ['end_stone_brick', 'end_stone_bricks'], ['prismarine', 'prismarine'], ['prismarine_brick', 'prismarine_bricks'], ['dark_prismarine', 'dark_prismarine'], ['nether_brick', 'nether_bricks'], ['red_nether_brick', 'red_nether_bricks'], ['blackstone', 'blackstone'], ['polished_blackstone_brick', 'polished_blackstone_bricks']];
   for (const [k, m] of stoney) { shaped(`${k}_slab`, 6, ['mmm'], { m }); shaped(`${k}_stairs`, 4, ['m  ', 'mm ', 'mmm'], { m }); }
   shaped('stone_brick_wall', 6, ['sss', 'sss'], { s: 'stone_bricks' }); shaped('cobblestone_wall', 6, ['ccc', 'ccc'], { c: 'cobblestone' });

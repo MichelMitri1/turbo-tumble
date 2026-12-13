@@ -1,0 +1,14 @@
+{
+  "id": "/live-fire/play/",
+  "name": "Live Fire",
+  "short_name": "Live Fire",
+  "description": "AR shooter: your phone is the gun.",
+  "start_url": "/live-fire/play/",
+  "scope": "/live-fire/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
+  "icons": [{ "src": "/live-fire-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

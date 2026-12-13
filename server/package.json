@@ -4,10 +4,12 @@
   "version": "0.1.0",
   "type": "module",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.8.0",
     "@colyseus/core": "^0.18.18",
     "@colyseus/schema": "^5.0.36",
     "@colyseus/ws-transport": "^0.18.4",
-    "node-datachannel": "^0.33.4"
+    "node-datachannel": "^0.33.4",
+    "planck": "^1.5.1"
   },
   "scripts": {
     "dev": "tsx watch --clear-screen=false src/index.ts",

@@ -10,6 +10,8 @@
   ],
   "scripts": {
     "dev": "node tools/dev.mjs",
+    "dev:share": "node tools/dev.mjs --share",
+    "share": "node tools/share.mjs",
     "dev:client": "npm run dev -w client",
     "dev:server": "npm run dev -w server",
     "server": "npm run start -w server",

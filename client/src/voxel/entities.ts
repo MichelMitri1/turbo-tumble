@@ -16,6 +16,7 @@ import type { Sound } from './audio';
 import type { Sim } from './sim';
 import { OCEANS, BI } from './gen-common';
 import { endSpikes } from './structures-dimensions';
+import { tickBoat, hurtBoat, BOAT_HP } from './boats';
 import { H, SEA, type World } from './world';
 
 export interface EntityHost {
@@ -47,6 +48,9 @@ export interface EntityHost {
   /** A drowned throws its trident. */
   throwTrident?(from: Mob, x: number, y: number, z: number, vx: number, vy: number, vz: number): void;
   isNight(): boolean;
+  /** A Blood Moon: twice the hostile mobs, tougher, with double drops. */
+  /** Monsters swarm: 1 in a fog bank or an eclipse, 2 under a Blood Moon. */
+  surge?(): number;
   shoot(x:number,y:number,z:number,vx:number,vy:number,vz:number,damage:number,fromPlayer:boolean,element?:'fire'|'breath'):void;
 }
 const rnd = (a: number, b: number): number => a + Math.random() * (b - a);
@@ -147,6 +151,8 @@ export class ItemEntity extends Entity {
 const ANVILS = (): number[] => [B.anvil, B.chipped_anvil, B.damaged_anvil];
 export class FallingBlock extends Entity {
   body = new Body(0.98, 0.98); obj: T.Mesh; mat: T.ShaderMaterial; private startY: number;
+  /** Hurled by a disaster (it hurts what it hits). */
+  thrown = false;
   constructor(h: EntityHost, public v: number, x: number, y: number, z: number) {
     super(); this.body.set(x + 0.5, y, z + 0.5); this.startY = y;
     this.mat = h.r.makeObjectMaterial(); this.obj = new T.Mesh(blockGeometry(v), this.mat); this.obj.layers.enable(1);
@@ -154,7 +160,13 @@ export class FallingBlock extends Entity {
   tick(h: EntityHost): void {
     const b = this.body; this.age++;
     b.px = b.x; b.py = b.y; b.pz = b.z;
-    b.vy -= 0.04; move(h.world, b, 0, b.vy, 0); b.vy *= 0.98;
+    b.vy -= 0.04; move(h.world, b, b.vx, b.vy, b.vz); b.vy *= 0.98; b.vx *= 0.99; b.vz *= 0.99;
+    // Thrown by a disaster: it hits whoever is in the way.
+    if (this.thrown && b.vx * b.vx + b.vz * b.vz + b.vy * b.vy > 0.12) {
+      const hit = (o: Body): boolean => Math.abs(o.x - b.x) < (o.w + b.w) / 2 && Math.abs(o.z - b.z) < (o.w + b.w) / 2 && o.y < b.y + 1 && o.y + o.h > b.y;
+      if (hit(h.player.body) && !h.player.creative) { h.player.hurt(4, b.x - b.vx, b.z - b.vz, 'debris'); this.thrown = false; }
+      for (const m of h.mobs?.() ?? []) if (hit(m.body)) { m.hurt(h, 4, b.x - b.vx, b.z - b.vz, 0.5); this.thrown = false; break; }
+    }
     if (b.onGround || this.age > 600) {
       const x = Math.floor(b.x), y = Math.floor(b.y + 0.3), z = Math.floor(b.z), cur = h.world.get(x, y, z), d = defs[cur >> 4];
       this.dead = true;
@@ -294,7 +306,7 @@ export class Arrow extends Entity {
  render(a:number,h:EntityHost):void{const [x,y,z]=this.body.lerp(a);this.obj.position.set(x,y,z);this.obj.rotation.set(0,Math.atan2(this.body.vx,this.body.vz),Math.atan2(this.body.vy,Math.hypot(this.body.vx,this.body.vz))-.8);const [sky,light]=this.lightOf(h);this.mat.uniforms.uLightOv.value.set(sky,light,0);}
 }
 
-export type MobKind = AnimalKind | 'villager'|'witch'|'pillager'|'vindicator'|'evoker'|'piglin'|'zombified_piglin'|'wither_skeleton'|'enderman'|'blaze'|'silverfish'|'cave_spider'|'magma_cube'|'guardian'|'shulker'|'ender_dragon' | 'skeleton' | 'spider' | 'cod' | 'salmon' | 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'creeper' | 'drowned';
+export type MobKind = AnimalKind | 'villager'|'witch'|'pillager'|'vindicator'|'evoker'|'piglin'|'zombified_piglin'|'wither_skeleton'|'enderman'|'blaze'|'silverfish'|'cave_spider'|'magma_cube'|'guardian'|'shulker'|'ender_dragon' | 'skeleton' | 'spider' | 'cod' | 'salmon' | 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'creeper' | 'drowned' | 'boat';
 const STATS: Record<MobKind, { hp: number; speed: number; hostile: boolean; drops: () => Stack[]; tempt: string }> = {
   ender_dragon:{hp:200,speed:.6,hostile:true,tempt:'',drops:()=>[]},
   enderman:{hp:40,speed:.17,hostile:true,tempt:'',drops:()=>[{id:'ender_pearl',n:1}]},
@@ -322,6 +334,7 @@ const STATS: Record<MobKind, { hp: number; speed: number; hostile: boolean; drop
   chicken: { hp: 4, speed: 0.055, hostile: false, tempt: 'wheat_seeds', drops: () => [{ id: 'chicken', n: 1 }, { id: 'feather', n: Math.floor(Math.random() * 3) }] },
   zombie: { hp: 20, speed: 0.105, hostile: true, tempt: '', drops: () => [{ id: 'rotten_flesh', n: Math.floor(Math.random() * 3) }] },
   creeper: { hp: 20, speed: 0.11, hostile: true, tempt: '', drops: () => [{ id: 'gunpowder', n: Math.floor(Math.random() * 3) }] },
+  boat: { hp: BOAT_HP, speed: 0, hostile: false, tempt: '', drops: () => [] },
   drowned: { hp: 20, speed: 0.1, hostile: true, tempt: '', drops: () => [{ id: 'rotten_flesh', n: Math.floor(Math.random() * 3) }] },
   ...Object.fromEntries(Object.entries(ANIMAL_STATS).map(([k, v]) => [k, { hp: v.hp, speed: v.speed, hostile: v.hostile, tempt: '', drops: () => v.drops(Math.random, 0) }])) as Record<AnimalKind, { hp: number; speed: number; hostile: boolean; drops: () => Stack[]; tempt: string }>,
 };
@@ -340,11 +353,15 @@ export class Mob extends Entity {
   private rangedAim=0;anger=0;private fishAir=300;
   hp: number; yaw = Math.random() * 6.28; pYaw = 0; headYaw = 0; headPitch = 0;
   hurtTime = 0; deathTime = 0; fuse = 0; attackCd = 0; fire = 0;
+  /** Struck by lightning (creepers blow twice as big); spawned under a Blood Moon (tougher, double drops). */
+  charged = false; blood = false;
   /** Age of the last player hit (kills within 5 s drop XP), Looting level of that hit, Bane-of-Arthropods slowness. */
   lastPlayerHit = -1000; looting = 0; slow = 0;
   /** Item in the main hand (drowned: trident or fishing rod); `soak` counts a zombie's ticks under water. */
   held: string | null = null; private heldMesh?: T.Mesh; private soak = 0;
-  private swing = 0; amt = 0; private pAmt = 0; private pSwing = 0;
+  swing = 0; amt = 0; pAmt = 0; pSwing = 0;
+  /** A boat's turn rate (radians a tick). */
+  spin = 0;
   goalX = 0; goalZ = 0; goalY = 0; walking = false; aiT = 0; panic = 0; private idleSound = rnd(100, 400);
   // ── Animal / villager state (creatures.ts) ──
   variant?: string; grow = 0; love = 0; loveT = 0; breedCd = 0; tamed = false; sitting = false; trusting = false;
@@ -384,7 +401,7 @@ export class Mob extends Entity {
   }
   setSize(h: EntityHost, size: number): void { this.size = size; this.hp = size * size; this.setGrow(h, this.grow); }
   /** Pets, named, leashed, saddled and working mobs never despawn. */
-  persistent(): boolean { return this.tamed || !!this.customName || !!this.leash || this.saddled || this.kind === 'villager' || this.rider || this.kind === 'wandering_trader' || this.kind === 'trader_llama' || this.trusting; }
+  persistent(): boolean { return this.tamed || !!this.customName || !!this.leash || this.saddled || this.kind === 'villager' || this.rider || this.kind === 'wandering_trader' || this.kind === 'trader_llama' || this.trusting || this.kind === 'boat'; }
   /** Put an item in the right hand (rendered on the arm). */
   hold(h: EntityHost, id: string | null): void {
     this.held = id; this.heldMesh?.removeFromParent();
@@ -396,6 +413,7 @@ export class Mob extends Entity {
   }
   override dispose():void{super.dispose();disposeCreature(this);if(this.healingBeam){this.healingBeam.removeFromParent();this.healingBeam.geometry.dispose();(this.healingBeam.material as T.Material).dispose();}}
   hurt(h: EntityHost, dmg: number, fromX: number, fromZ: number, kb = 0.4): boolean {
+    if (this.kind === 'boat' && !this.puppet) return hurtBoat(this, h, dmg);
     if (this.hurtTime > 0 || this.deathTime > 0) return false;
     // Someone else's mob: the hit goes to the authority (it flashes here straight away).
     if (this.puppet) { this.hurtTime = 10; h.net?.hit(this, dmg, fromX, fromZ, kb); return true; }
@@ -443,6 +461,7 @@ export class Mob extends Entity {
   }
   tick(h: EntityHost): void {
     if (this.puppet) { this.tickPuppet(h); return; }
+    if (this.kind === 'boat') { tickBoat(this, h); return; }
     const b = this.body, w = h.world, p = h.player, st = this.stats; this.age++;
     if(this.kind==='ender_dragon'){this.tickDragon(h);return;}
     this.pYaw = this.yaw; this.pAmt = this.amt; this.pSwing = this.swing;
@@ -459,6 +478,7 @@ export class Mob extends Entity {
         for (const s of st.drops()) {
           if (loot && s.id !== 'wool') s.n += Math.floor(Math.random() * (loot + 1));
           if (this.fire > 0 && COOKED[s.id] && items[COOKED[s.id]]) s.id = COOKED[s.id];
+          if (this.blood) s.n *= 2;
           if (s.n > 0) h.sim.hooks.drop(Math.floor(b.x), Math.floor(b.y), Math.floor(b.z), s);
         }
         if (this.kind === 'drowned' && byPlayer) {
@@ -500,7 +520,7 @@ export class Mob extends Entity {
         else if (this.fuse > 0 && dist > 6) this.fuse = Math.max(0, this.fuse - 1);
         else if (this.fuse > 0) this.fuse++;
         if (this.fuse === 0) forward = 1;
-        if (this.fuse >= 30) { this.dead = true; h.sim.explode(b.x, b.y + 0.8, b.z, 3); return; }
+        if (this.fuse >= 30) { this.dead = true; h.sim.explode(b.x, b.y + 0.8, b.z, this.charged ? 6 : 3); return; }
       } else if(this.kind==='drowned'&&this.held==='trident'&&dist>3&&dist<12){
         // Trident drowned: wind up, then throw (every 2 s) from range.
         forward=dist>8?1:0;
@@ -635,7 +655,17 @@ export class Mob extends Entity {
       this.obj.scale.set(s, 1 + f * 0.12, s);
       if (Math.floor(this.fuse / 3) % 2 === 0) { flash = 0.55; fr = fg = fb = 1; }
     } else this.obj.scale.setScalar(1);
+    if (this.charged && flash === 0) { flash = 0.22 + Math.sin((this.age + a) * 0.5) * 0.12; fr = 0.35; fg = 0.7; fb = 1; }
+    else if (this.blood && flash === 0) { flash = 0.18; fr = 0.9; fg = 0.05; fb = 0.05; }
     if (isCreature(this.kind)) renderCreature(this, a, h, P, amt, sw);
+    if (this.kind === 'boat') {
+      // Boats rock when hit and bob afloat instead of flashing; the paddles row while moving.
+      flash = 0; const t = this.age + a;
+      this.obj.rotation.z = this.hurtTime > 0 ? Math.sin(t * 1.3) * Math.max(0, this.hurtTime - a) / 10 * 0.3 : 0;
+      this.obj.position.y += Math.sin(t * 0.11) * 0.025;
+      const ph = this.pSwing + (this.swing - this.pSwing) * a;
+      for (const [n, side] of [['paddleL', 1], ['paddleR', -1]] as const) P[n]?.rotation.set(-0.45 + Math.cos(ph) * 0.3 * amt, side * (-0.35 + Math.sin(ph) * 0.6 * amt), 0);
+    }
     const [s, bl] = this.lightOf(h, this.body.h * 0.6);
     this.mat.uniforms.uLightOv.value.set(s, Math.max(bl, this.fire > 0 ? 0.8 : 0));
     if (this.heldMesh) (this.heldMesh.material as T.ShaderMaterial).uniforms.uLightOv.value.set(s, Math.max(bl, this.fire > 0 ? 0.8 : 0), 0);
@@ -705,7 +735,7 @@ export class Entities {
       if(m.kind==='ender_dragon')continue;
       const d = nearest(m.body.x, m.body.z);
       if (!m.persistent() && (d > 96 || (m.stats.hostile && d > 54 && Math.random() < 0.05))) { m.dead = true; continue; }
-      if(m.kind==='cod'||m.kind==='salmon'||WATER_MOBS.has(m.kind))fish++;else if (m.stats.hostile) hostile++; else if (m.kind !== 'bat') passive++;
+      if(m.kind==='cod'||m.kind==='salmon'||WATER_MOBS.has(m.kind))fish++;else if (m.stats.hostile) hostile++; else if (m.kind !== 'bat' && m.kind !== 'boat') passive++;
     }
     const at = (min: number, max: number): [number, number] => { const a = Math.random() * 6.28, d = rnd(min, max); return [Math.floor(p.x + Math.cos(a) * d), Math.floor(p.z + Math.sin(a) * d)]; };
     const roomy = (x: number, y: number, z: number): boolean => !!OPAQUE[w.id(x, y - 1, z)] && w.get(x, y, z) === 0 && w.get(x, y + 1, z) === 0;
@@ -764,7 +794,8 @@ export class Entities {
         }
       }
     }
-    if (hostile < 12 && !h.player.creative) {
+    const surge = h.surge?.() ?? 0;
+    if (hostile < [12, 24, 40][surge] && !h.player.creative) for (let pass = 0; pass < [1, 2, 4][surge]; pass++) {
       for (let tries = 0; tries < 6; tries++) {
         const [x, z] = at(24, 44);
         if (!w.ready(x, z)) continue;
@@ -776,7 +807,8 @@ export class Entities {
         if (!h.isNight() && w.sky(x, y, z) > 7) continue;
         if (h.isNight() && w.sky(x, y, z) < 4 && Math.random() < 0.5) continue;
         const base = (['zombie','skeleton','spider','creeper','enderman'] as MobKind[])[Math.floor(Math.random()*5)];
-        this.add(new Mob(h, hostileVariant(base, biome, open) as MobKind, x + 0.5, y, z + 0.5));
+        const m = this.add(new Mob(h, hostileVariant(base, biome, open) as MobKind, x + 0.5, y, z + 0.5));
+        if (surge === 2) { m.blood = true; m.hp = Math.round(m.hp * 2); }
         break;
       }
     }

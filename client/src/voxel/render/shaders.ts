@@ -161,7 +161,15 @@ void main() {
     vec3 refl = skyColor(R) * skyOcc;
     float sh = shadowAt(vWorld, vec3(0, 1, 0), skyOcc);
     refl += uSunCol * pow(max(dot(R, uLightDir), 0.0), 380.0) * 26.0 * sh;
-    if (gl_FrontFacing) { col = mix(body, refl, fres); alpha = mix(mix(0.8, 0.97, depth), 1.0, fres); }
+    if ((vFlags & 64) != 0) {
+      // A tsunami's wall: opaque, dark and churning, white with foam towards the crest.
+      if (!gl_FrontFacing) discard;
+      float churn = vnoise(vWorld.xz * 0.35 + vec2(0.0, vWorld.y * 0.5) + vec2(uTime * 1.7, -uTime * 2.3)) * 0.6 + vnoise(vWorld.xy * 0.8 + vWorld.zy * 0.8 - uTime * 3.1) * 0.4;
+      float foam = vFace == 2 ? smoothstep(0.3, 0.7, churn) : smoothstep(0.78, 0.98, churn);
+      // Evenly lit (no shadow map): it's a moving mass of water, and patchy shadows made it look see-through.
+      vec3 L = uAmbient * curve(vLight.x) + uSunCol * (0.3 + 0.2 * max(dot(n, uLightDir), 0.0));
+      col = mix(vec3(0.035, 0.16, 0.25) * L * 1.5 * (0.85 + 0.3 * churn), vec3(0.85, 0.92, 0.95) * L, foam); alpha = 1.0;
+    } else if (gl_FrontFacing) { col = mix(body, refl, fres); alpha = mix(mix(0.8, 0.97, depth), 1.0, fres); }
     else { col = body * 1.3; alpha = 0.12 + fres * 0.2; }
   } else {
     col = lit(albedo, vLight.xy, vLight.z, shade, n, ndl, vWorld);

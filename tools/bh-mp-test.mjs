@@ -150,6 +150,31 @@ try {
   out.ride = { startX: +startX.toFixed(1), riderX: +rode.x.toFixed(1), riderPuppet: rode.puppet, aliceX: +aliceView.x.toFixed(1), alicePuppetWhileRidden: aliceView.puppet,
     after: await ev(A, (nid) => { const m = window.__bh.ents.mobs.find((q) => q.nid === nid); return { x: +m.body.x.toFixed(1), puppet: m.puppet, name: m.customName, tamed: m.tamed }; }, horse), bobPuppetAfter: await ev(B, (nid) => window.__bh.ents.mobs.find((q) => q.nid === nid)?.puppet, horse) };
   await sleep(400);
+  // ── Teleport to player: Bob walks far off; Alice picks him from Esc → Teleport to Player.
+  await ev(B, (s) => { const pl = window.__bh.player; pl.creative = true; pl.flying = true; pl.body.set(s.x + 60.5, s.y + 30, s.z + 40.5); pl.body.vy = 0; }, at);
+  await sleep(800);
+  await ev(A, () => { const h = window.__bh; h.menus.pause(); document.getElementById('to-player').click(); });
+  await sleep(200);
+  const tpMenu = await ev(A, () => [...document.querySelectorAll('[id^=tp-]')].map((b) => b.textContent));
+  await A.screenshot({ path: `${OUT}mp-teleport-menu.png` });
+  await ev(A, () => document.getElementById('tp-0').click());
+  await sleep(800);
+  out.teleport = { bobAlive: await ev(B, () => window.__bh.player.alive), menu: tpMenu, alice: await ev(A, () => { const b = window.__bh.player.body; return [+b.x.toFixed(1), +b.y.toFixed(1), +b.z.toFixed(1)]; }), bob: await ev(B, () => { const b = window.__bh.player.body; return [+b.x.toFixed(1), +b.y.toFixed(1), +b.z.toFixed(1)]; }), bobChat: await ev(B, () => [...document.querySelectorAll('.bh-chat .log > *')].map((d) => d.textContent).filter((t) => t.includes('teleported')).slice(-1)[0] ?? null) };
+  await ev(A, () => window.__bh.unpause());
+  // Both back home, on the ground.
+  await ev(A, (s) => { const pl = window.__bh.player; pl.body.set(s.x + 0.5, s.y, s.z + 0.5); pl.body.vy = 0; }, at);
+  await ev(B, (s) => { const pl = window.__bh.player; pl.body.set(s.x + 1.5, s.y, s.z + 0.5); pl.body.vy = 0; pl.flying = false; pl.creative = false; pl.body.fallDist = 0; }, at);
+  await sleep(600);
+  // ── Disasters: both get the same tornado; each hears the other's site, and only one of them edits blocks.
+  await ev(A, (s) => { const pl = window.__bh.player; pl.body.set(s.x + 0.5, s.y, s.z + 0.5); }, at);
+  await ev(B, (s) => { const pl = window.__bh.player; pl.body.set(s.x + 1.5, s.y, s.z + 0.5); }, at);
+  await ev(A, () => window.__bh.setWeather('tornado')); await ev(B, () => window.__bh.setWeather('tornado'));
+  await sleep(3500);
+  const dis = async (P) => ev(P, () => { const h = window.__bh, d = h.disasters; return { me: h.mp.sid, sites: [...d.sites.values()].map((s) => ({ owner: s.owner, x: s.x, z: s.z, kind: s.kind, editor: d.editor(s), funnel: !!s.mesh?.visible })) }; });
+  const da = await dis(A), db = await dis(B);
+  out.disasters = { sites: [da.sites.length, db.sites.length], editors: [...da.sites, ...db.sites].filter((s) => s.editor).length, funnels: [da.sites.filter((s) => s.funnel).length, db.sites.filter((s) => s.funnel).length], sameSpot: da.sites.every((s) => s.x === db.sites[0].x && s.z === db.sites[0].z) };
+  await ev(A, () => window.__bh.setWeather(null)); await ev(B, () => window.__bh.setWeather(null));
+  await sleep(400);
   await ev(A, (s) => { const pl = window.__bh.player; pl.body.set(s.x - 1.5, s.y, s.z + 0.5); pl.yaw = -Math.PI / 2; pl.pitch = -0.05; }, at);
   await sleep(800);
   await A.screenshot({ path: `${OUT}mp-alice.png` });
