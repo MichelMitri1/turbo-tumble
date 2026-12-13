@@ -2,11 +2,7 @@ import { Client, type Room } from '@colyseus/sdk';
 import { defaultServerUrl } from '../net/serverUrl';
 import { TC_ROOM, TC_VERSION, TcMsg, type TcJoin, type TcState, type TcYou } from './protocol';
 
-/**
- * Tough Crowd connection. Besides the usual state, it keeps a tight estimate of the server's clock
- * (ping/pong, keeping the fastest round trips) so every phone and the screen agree on when the
- * clock runs out, and where the wheel is pointing.
- */
+
 export class TcNet {
   readonly url = defaultServerUrl();
   private readonly sdk = new Client(this.url);
