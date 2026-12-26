@@ -31,10 +31,12 @@ export const TcMsg = {
   Vote: 'tc:vote', // { entry }
   Skip: 'tc:skip', // VIP / screen
   Again: 'tc:again', // VIP / screen
+  Claim: 'tc:claim', // { id } joined mid-show: take an empty seat
   Error: 'tc:err',
 } as const;
 
-export interface TcJoin { version: number; role: 'screen' | 'player'; name?: string; avatar?: number }
+/** `pid`: a per-device id, so a phone gets its seat back even after the connection dies or under a new name. */
+export interface TcJoin { version: number; role: 'screen' | 'player'; name?: string; avatar?: number; pid?: string }
 
 export type TcPhase = 'lobby' | 'intro' | 'words' | 'write' | 'roundIntro' | 'pick' | 'act' | 'vote' | 'result' | 'scores' | 'topWrite' | 'podium';
 
@@ -103,6 +105,10 @@ export interface TcState {
 /** Private to one phone. */
 export interface TcMyJoke { id: string; setup: string; punch: string; top: boolean; used: boolean; house?: boolean }
 export interface TcYou {
+  /** My seat's player id. */
+  me?: string;
+  /** Joined mid-show without a seat: pick an empty one (a player who's away) with `tc:claim`. */
+  pending?: boolean;
   jokes: TcMyJoke[];
   /** Setup templates offered for each joke still to write (raw templates with {a}/{w}). */
   offers: Array<{ slot: number; tpls: string[] }>;

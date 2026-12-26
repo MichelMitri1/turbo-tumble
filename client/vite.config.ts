@@ -34,7 +34,7 @@ function isolatedPages(): Plugin {
     name: 'isolated-pages',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (/^\/(punchline-press|out-of-context|roundabout|dead-wrong|tough-crowd|slingularity|spinnacle|bar-fight)\/?(index\.html)?(\?|$)/.test(req.url ?? '')) res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+        if (/^\/(punchline-press|out-of-context|roundabout|dead-wrong|tough-crowd|half-baked|motion-sickness|slingularity|spinnacle|bar-fight)\/?(index\.html)?(\?|$)/.test(req.url ?? '')) res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
         // Workers started from an isolated page must carry COEP too (harmless everywhere else).
         if (res.hasHeader('Cross-Origin-Opener-Policy') || /worker/.test(String(req.headers['sec-fetch-dest'] ?? ''))) res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
         next();
@@ -94,6 +94,10 @@ export default defineConfig({
         'dead-wrong-play': fileURLToPath(new URL('./dead-wrong/play/index.html', import.meta.url)),
         'tough-crowd': fileURLToPath(new URL('./tough-crowd/index.html', import.meta.url)),
         'tough-crowd-play': fileURLToPath(new URL('./tough-crowd/play/index.html', import.meta.url)),
+        'half-baked': fileURLToPath(new URL('./half-baked/index.html', import.meta.url)),
+        'half-baked-play': fileURLToPath(new URL('./half-baked/play/index.html', import.meta.url)),
+        'motion-sickness': fileURLToPath(new URL('./motion-sickness/index.html', import.meta.url)),
+        'motion-sickness-play': fileURLToPath(new URL('./motion-sickness/play/index.html', import.meta.url)),
         spinnacle: fileURLToPath(new URL('./spinnacle/index.html', import.meta.url)),
         'spinnacle-play': fileURLToPath(new URL('./spinnacle/play/index.html', import.meta.url)),
         'bar-fight': fileURLToPath(new URL('./bar-fight/index.html', import.meta.url)),

@@ -14,9 +14,12 @@ const T = { intro: 13_000, words: 50_000, roundIntro: 10_000, pick: 20_000, vote
 const WRITE_MS = { short: 150_000, long: 210_000 };
 const MULT = [0, 1, 1.5, 2];
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+const cleanPid = (raw: unknown) => (typeof raw === 'string' ? raw.replace(/[^\w-]/g, '').slice(0, 40) : '');
 const wordsIn = (t: string) => t.split(/\s+/).filter(Boolean).length;
 
-interface Seat extends TcPlayer { session: string }
+interface Seat extends TcPlayer { session: string; pid: string }
+/** Joined mid-show and waiting to take an empty seat. */
+interface Waiting { pid: string; name: string; avatar: unknown }
 interface Joke { id: string; author: string; setup: string; punch: string; top: boolean; used: boolean; house?: boolean }
 interface Bout { entries: Array<{ performer: string; joke: string }>; shared: boolean }
 
@@ -28,6 +31,7 @@ export class CrowdRoom extends Room {
   override maxClients = TC_MAX_PLAYERS + 8;
   private seats: Seat[] = [];
   private screens = new Set<string>();
+  private waiting = new Map<string, Waiting>();
   private config: TcState['config'] = { bots: 0, length: 'short', hostReads: false };
   private phase: TcPhase = 'lobby';
   private deadline = 0;
@@ -124,12 +128,26 @@ export class CrowdRoom extends Room {
       if (!this.canHost(client)) return;
       if (['intro', 'roundIntro', 'result', 'scores'].includes(this.phase)) this.advance();
     });
+    this.onMessage(TcMsg.Claim, (client, m: { id?: unknown } | undefined) => {
+      const w = this.waiting.get(client.sessionId);
+      const seat = typeof m?.id === 'string' ? this.byId(m.id) : undefined;
+      if (!w || !seat) return;
+      if (seat.bot || seat.connected) return client.send(TcMsg.Error, { msg: 'Someone just took that seat. Pick another.' });
+      this.waiting.delete(client.sessionId);
+      this.seatClient(seat, client, w.pid);
+    });
     this.onMessage(TcMsg.Again, (client) => {
       if (!this.canHost(client) || this.phase !== 'podium') return;
       this.seats = this.seats.filter((s) => s.bot || s.connected);
       for (const s of this.seats) Object.assign(s, { score: 0, done: false, wrote: 0 });
       this.syncBots();
       this.winner = undefined;
+      // Anyone who was waiting for a seat boards for the next show.
+      for (const [session, w] of [...this.waiting]) {
+        const c = this.clients.find((x) => x.sessionId === session);
+        if (!c) continue;
+        try { this.newcomer(c, w.name, w.avatar, w.pid); this.waiting.delete(session); } catch (e) { c.send(TcMsg.Error, { msg: (e as Error).message }); }
+      }
       this.setPhase('lobby', 0);
     });
   }
@@ -160,35 +178,59 @@ export class CrowdRoom extends Room {
       return;
     }
     const name = cleanName(o.name);
-    const away = this.seats.find((s) => !s.bot && !s.connected && s.name.toLowerCase() === name.toLowerCase());
-    if (away) {
-      away.session = client.sessionId;
-      away.connected = true;
-      if (!this.seats.some((s) => s.vip && s.connected)) this.pickVip();
-      this.push();
+    const pid = cleanPid(o.pid);
+    const same = (s: Seat) => s.name.toLowerCase() === name.toLowerCase();
+    // Same phone: its seat back. If the old connection hasn't dropped yet (a phone that went to sleep), this one replaces it.
+    const mine = pid ? this.seats.find((s) => !s.bot && s.pid === pid && (!s.connected || same(s))) : undefined;
+    if (mine) {
+      if (mine.connected) this.clients.find((c) => c.sessionId === mine.session)?.leave(4004, 'You joined from another tab.');
+      return this.seatClient(mine, client, pid);
+    }
+    const away = this.seats.find((s) => !s.bot && !s.connected && same(s));
+    if (away) return this.seatClient(away, client, pid);
+    if (this.seats.some(same)) throw new ServerError(4001, `Someone here is already called ${name}. Pick another name.`);
+    if (this.phase !== 'lobby') {
+      // Mid-show: a newcomer can take over the seat of anyone who left.
+      if (!this.seats.some((s) => !s.bot && !s.connected)) throw new ServerError(4002, 'This show already started and every seat is taken. Catch the next one!');
+      this.waiting.set(client.sessionId, { pid, name, avatar: o.avatar });
       return;
     }
+    this.newcomer(client, name, o.avatar, pid);
+  }
+
+  private seatClient(seat: Seat, client: Client, pid: string): void {
+    seat.session = client.sessionId;
+    seat.connected = true;
+    if (pid) seat.pid = pid;
+    if (!this.seats.some((s) => s.vip && s.connected && !s.bot)) this.pickVip();
+    this.push();
+  }
+
+  /** A new comedian, in the lobby. */
+  private newcomer(client: Client, name: string, av: unknown, pid: string): void {
     if (this.seats.some((s) => s.name.toLowerCase() === name.toLowerCase())) throw new ServerError(4001, `Someone here is already called ${name}. Pick another name.`);
     if (this.humans().length >= TC_MAX_PLAYERS) throw new ServerError(4003, 'The showboat is full (8 players).');
-    if (this.phase !== 'lobby') throw new ServerError(4002, 'This show already started. Catch the next one!');
     const taken = new Set(this.seats.map((s) => s.avatar));
-    let avatar = typeof o.avatar === 'number' && o.avatar >= 0 && o.avatar < 8 && !taken.has(o.avatar) ? Math.floor(o.avatar) : -1;
+    let avatar = typeof av === 'number' && av >= 0 && av < 8 && !taken.has(av) ? Math.floor(av) : -1;
     if (avatar < 0) avatar = [0, 1, 2, 3, 4, 5, 6, 7].find((i) => !taken.has(i)) ?? 0;
     if (this.seats.length >= TC_MAX_PLAYERS) {
       const bot = [...this.seats].reverse().find((s) => s.bot);
       if (bot) { this.seats = this.seats.filter((s) => s !== bot); this.config.bots = Math.max(0, this.config.bots - 1); }
     }
-    this.seats.push(this.newSeat(`p${this.nextKey++}`, client.sessionId, name, avatar, false));
+    const seat = this.newSeat(`p${this.nextKey++}`, client.sessionId, name, avatar, false);
+    seat.pid = pid;
+    this.seats.push(seat);
     if (!this.seats.some((s) => s.vip && s.connected && !s.bot)) this.pickVip();
     this.push();
   }
 
   private newSeat(id: string, session: string, name: string, avatar: number, bot: boolean): Seat {
-    return { id, session, name, avatar, score: 0, connected: true, bot, vip: false, done: false, wrote: 0 };
+    return { id, session, pid: '', name, avatar, score: 0, connected: true, bot, vip: false, done: false, wrote: 0 };
   }
 
   override onLeave(client: Client): void {
     if (this.screens.delete(client.sessionId)) return this.push();
+    if (this.waiting.delete(client.sessionId)) return;
     const seat = this.bySession(client.sessionId);
     if (!seat) return;
     seat.session = '';
@@ -629,7 +671,7 @@ export class CrowdRoom extends Room {
       phase: this.phase,
       deadline: this.deadline,
       now: Date.now(),
-      players: this.seats.map(({ session: _s, ...p }) => p),
+      players: this.seats.map(({ session: _s, pid: _p, ...p }) => p),
       config: this.config,
       hasScreen: this.screens.size > 0,
       lan: LAN_MODE,
@@ -646,6 +688,7 @@ export class CrowdRoom extends Room {
     const offers = this.offers.get(s.id) ?? [];
     const tj = this.jokes.find((j) => j.id === this.topTask.get(s.id));
     return {
+      me: s.id,
       jokes: this.jokes.filter((j) => j.author === s.id).map((j) => ({ id: j.id, setup: j.setup, punch: j.punch, top: j.top, used: j.used, ...(j.house ? { house: true } : {}) })),
       offers: offers.map((o, slot) => (o ? { slot, tpls: o.map((i) => SETUPS[i]!) } : null)).filter((x): x is { slot: number; tpls: string[] } => !!x),
       myWords: this.myWords.get(s.id) ?? [],
@@ -658,6 +701,7 @@ export class CrowdRoom extends Room {
   private sendYou(client: Client): void {
     const s = this.bySession(client.sessionId);
     if (s) client.send(TcMsg.You, this.you(s));
+    else if (this.waiting.has(client.sessionId)) client.send(TcMsg.You, { pending: true, jokes: [], offers: [], myWords: [], pickable: [] } satisfies TcYou);
   }
 
   private push(): void {

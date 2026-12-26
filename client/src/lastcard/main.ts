@@ -83,9 +83,11 @@ document.getElementById('game')!.innerHTML = `
       <div class="lc-row"><label>Bots</label><div class="lc-seg" id="m-bots">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button data-v="${n}">${n}</button>`).join('')}</div></div>
       <div class="lc-row"><label>Bot brains</label><div class="lc-seg" id="m-level"><button data-v="easy">Easy</button><button data-v="normal">Normal</button><button data-v="hard">Hard</button></div></div>
       <div class="lc-row"><label>Game</label><div class="lc-seg" id="m-target"><button data-v="0">One round</button><button data-v="200">First to 200</button><button data-v="500">First to 500</button></div></div>
+      <details class="lc-more"><summary>House rules &amp; more</summary>
       <div class="lc-row"><label>House rules</label>${ruleToggles('m')}</div>
       <div class="lc-row lc-row--pair"><label>Caught</label>${penaltySeg('m')}<label>Turn timer</label><div class="lc-seg" id="m-timer"><button data-v="0">Off</button><button data-v="15">15 s</button><button data-v="30">30 s</button></div></div>
       <div class="lc-row"><label>Card back</label><div class="lc-backs" id="m-back">${Array.from({ length: BACK_COUNT }, (_, i) => `<button data-v="${i}" title="Card back ${i + 1}">${backSvg(i)}</button>`).join('')}</div></div>
+      </details>
       <button class="lc-btn lc-btn--go" id="m-play"><span class="lc-display">PLAY VS BOTS</span></button>
       <button class="lc-btn lc-btn--online" id="m-online">🌐 Online · LAN <small>2–8 friends</small></button>
     </div>

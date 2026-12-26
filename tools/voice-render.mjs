@@ -1,7 +1,7 @@
 // Party-game narrator: pre-record a game's fixed lines and prompts with the Kokoro neural voice
 // (Apache-2.0, runs locally) so the big screen plays them instantly. Lines with player names and
 // answers are voiced live in the browser by client/src/voice/voice-worker.ts with the same voice.
-//   node tools/voice-render.mjs press|ooc|roundabout|dead|crowd|sling|spin|bars   (only renders lines that are missing)
+//   node tools/voice-render.mjs press|ooc|roundabout|dead|crowd|baked|motion|sling|spin|bars   (only renders lines that are missing)
 // Each game's client/src/<dir>/voice-lines.ts exports VOICE, ALL_LINES and speakable().
 // Output: client/public/<dir>/vo/<hash>.m4a + index.json { text: file }. Needs macOS afconvert.
 import { createRequire } from 'node:module';
@@ -16,9 +16,9 @@ const require = createRequire(path.join(ROOT, 'client/package.json'));
 const { KokoroTTS } = require('kokoro-js');
 const { tsImport } = require('tsx/esm/api');
 
-const GAMES = { press: 'press', ooc: 'ooc', roundabout: 'roundabout', dead: 'dead', crowd: 'crowd', sling: 'sling', spin: 'spin', bars: 'bars' };
+const GAMES = { press: 'press', ooc: 'ooc', roundabout: 'roundabout', dead: 'dead', crowd: 'crowd', baked: 'baked', motion: 'motion', sling: 'sling', spin: 'spin', bars: 'bars' };
 const dir = GAMES[process.argv[2]];
-if (!dir) { console.log('usage: node tools/voice-render.mjs press|ooc|roundabout|dead|crowd|sling|spin|bars'); process.exit(1); }
+if (!dir) { console.log('usage: node tools/voice-render.mjs press|ooc|roundabout|dead|crowd|baked|motion|sling|spin|bars'); process.exit(1); }
 const { ALL_LINES, VOICE, voiceKey, speakable } = await tsImport(path.join(ROOT, `client/src/${dir}/voice-lines.ts`), import.meta.url);
 
 const OUT = path.join(ROOT, `client/public/${dir}/vo`);

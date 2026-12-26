@@ -241,6 +241,22 @@ export const GAMES: GameEntry[] = [
     art: { image: '/assets/hub/tough-crowd.webp', emoji: '🎤', from: '#1d3a5c', to: '#0a1424' },
   },
   {
+    id: 'half-baked',
+    title: 'Half-Baked',
+    tagline: 'An inventors’ pitch night at the 1962 Expo of Tomorrow. Write everyday problems, solve somebody else’s by sketching a gadget on a napkin, name it, then pitch it slide by slide while the room invests. Hit your funding goal for a bonus. 3–8 players.',
+    href: '/half-baked/',
+    tags: ['Party', 'Drawing', 'Comedy', 'Play on phones', 'vs Bots', 'Online · LAN'],
+    art: { image: '/assets/hub/half-baked.webp', emoji: '💡', from: '#2a9d8f', to: '#173a40' },
+  },
+  {
+    id: 'motion-sickness',
+    title: 'Motion Sickness',
+    tagline: 'A town hall meeting gone sideways. Everyone writes a goofy opinion, then two at a time you argue it out loud, one for and one against, while the crowd runs across the hall to the side they back and heckles. Halfway through, the floor changes one word of the motion. 3–8 players.',
+    href: '/motion-sickness/',
+    tags: ['Party', 'Debate', 'Comedy', 'Play on phones', 'vs Bots', 'Online · LAN'],
+    art: { image: '/assets/hub/motion-sickness.webp', emoji: '🪿', from: '#3fae63', to: '#22334d' },
+  },
+  {
     id: 'bar-fight',
     title: 'Bar Fight',
     tagline: 'A rap battle on a city rooftop at midnight. Each round you go head to head: finish two lines on your phone, write the rhymes, and your appliance robot raps them over the beat in a robot voice while everyone smashes Fire and Boo. Then the room votes. Three rounds, the last one by the standings. 3–8 players, plus an audience.',

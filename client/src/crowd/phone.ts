@@ -17,6 +17,13 @@ const saved = (): Saved | null => {
   try { return JSON.parse(sessionStorage.getItem('tc:seat') ?? 'null') as Saved | null; } catch { return null; }
 };
 
+/** This phone, across reconnects and name changes (shared by the party games). */
+const pid = localStorage.getItem('party:pid') ?? (() => {
+  const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  localStorage.setItem('party:pid', id);
+  return id;
+})();
+
 let net = new TcNet();
 let name = localStorage.getItem('tc:name') ?? localStorage.getItem('dw:name') ?? localStorage.getItem('party:name') ?? '';
 let avatar = Number(localStorage.getItem('tc:avatar') ?? Math.floor(Math.random() * 8));
@@ -38,7 +45,7 @@ const top = document.getElementById('top')!;
 const view = document.getElementById('view')!;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;
 
-const me = (s: TcState): TcPlayer | undefined => s.players.find((p) => !p.bot && p.name.toLowerCase() === name.toLowerCase());
+const me = (s: TcState): TcPlayer | undefined => (net.you.me ? s.players.find((p) => p.id === net.you.me) : undefined);
 const pl = (s: TcState, id: string | undefined) => s.players.find((p) => p.id === id);
 
 function wire(n: TcNet): void {
@@ -47,7 +54,7 @@ function wire(n: TcNet): void {
   n.onError = (m) => { error = m; viewKey = ''; draw(); };
   n.onClosed = (c, reason) => {
     if (leaving) return;
-    if (c >= 4000 && c <= 4003) { error = reason ?? 'Disconnected.'; sessionStorage.removeItem('tc:seat'); viewKey = ''; return draw(); }
+    if (c >= 4000 && c <= 4004) { error = reason ?? 'Disconnected.'; sessionStorage.removeItem('tc:seat'); viewKey = ''; return draw(); }
     void reconnect();
   };
 }
@@ -63,7 +70,7 @@ async function reconnect(): Promise<void> {
     try {
       net = new TcNet();
       wire(net);
-      await net.join(s.code, { role: 'player', name: s.name, avatar: s.avatar });
+      await net.join(s.code, { role: 'player', name: s.name, avatar: s.avatar, pid });
       break;
     } catch (e) {
       const m = errText(e);
@@ -90,8 +97,8 @@ async function connect(create: boolean): Promise<void> {
   localStorage.setItem('tc:avatar', String(avatar));
   view.innerHTML = `<h2 class="mt">Boarding…</h2>`;
   try {
-    if (create) await net.create({ role: 'player', name, avatar });
-    else await net.join(code, { role: 'player', name, avatar });
+    if (create) await net.create({ role: 'player', name, avatar, pid });
+    else await net.join(code, { role: 'player', name, avatar, pid });
     code = net.state?.code ?? code;
     sessionStorage.setItem('tc:seat', JSON.stringify({ code: net.room!.roomId, name, avatar }));
   } catch (e) {
@@ -127,7 +134,12 @@ function draw(): void {
     return reconnecting ? void (view.innerHTML = `<h2 class="mt">Reconnecting…</h2><p class="lead">Hang on, finding your seat.</p>`) : joinView();
   }
   const m = me(s);
-  if (!m) return void (view.innerHTML = `<h2 class="mt">Watching</h2>`);
+  if (!m) {
+    const free = net.you.pending ? s.players.filter((p) => !p.bot && !p.connected) : [];
+    const key = `seat|${net.you.pending}|${error}|${free.map((p) => p.id).join()}`;
+    if (key !== viewKey) { viewKey = key; if (net.you.pending) seatView(free); else view.innerHTML = `<h2 class="mt">Boarding…</h2>`; }
+    return;
+  }
   const y = net.you;
   const stage = `${s.phase}|${s.round}|${s.show?.boutNo ?? ''}`;
   if (stage !== lastStage) {
@@ -197,6 +209,31 @@ function full(s: TcState, m: TcPlayer): void {
 }
 
 // ------------------------------------------------------------------ join + lobby
+
+/** Joined mid-show: take over the seat of somebody who left (or your own, under another name). */
+function seatView(free: TcPlayer[]): void {
+  if (!free.length) msgView('🎟️', 'No empty seats', 'Everyone’s still aboard. You’ll board for the next show.', `<button class="btn ghost small" id="p-leave">Leave</button>`);
+  else view.innerHTML = `<div class="msg"><div class="icon">🎟️</div><h2>The show’s on!</h2><p class="lead">Take an empty seat. You keep its jokes and points.</p>
+      ${error ? `<div class="err">${esc(error)}</div>` : ''}
+      <div class="opts">${free.map((p) => `<button class="opt seat" data-id="${p.id}">${avatarHtml(p, 'mini')}<b>${esc(p.name)}</b><span>${money(p.score)} pts</span></button>`).join('')}</div>
+      <button class="btn ghost small" id="p-leave">Leave</button></div>`;
+  for (const b of view.querySelectorAll<HTMLButtonElement>('.opt.seat')) {
+    b.onclick = () => {
+      error = '';
+      const p = free.find((x) => x.id === b.dataset.id);
+      if (!p) return;
+      name = p.name;
+      sessionStorage.setItem('tc:seat', JSON.stringify({ code: net.room!.roomId, name, avatar: p.avatar }));
+      net.send(TcMsg.Claim, { id: p.id });
+    };
+  }
+  $('p-leave')!.onclick = () => {
+    leaving = true;
+    net.leave();
+    sessionStorage.removeItem('tc:seat');
+    location.reload();
+  };
+}
 
 function joinView(): void {
   view.innerHTML = `<div class="join">

@@ -30,6 +30,8 @@ import { RoundaboutRoom } from './rooms/RoundaboutRoom';
 import { RacketRoom } from './rooms/RacketRoom';
 import { DeadRoom } from './rooms/DeadRoom';
 import { CrowdRoom } from './rooms/CrowdRoom';
+import { BakedRoom } from './rooms/BakedRoom';
+import { MotionRoom } from './rooms/MotionRoom';
 import { SpinRoom } from './rooms/SpinRoom';
 import { BarRoom } from './rooms/BarRoom';
 import { LiveFireRoom } from './rooms/LiveFireRoom';
@@ -58,6 +60,8 @@ import { RB_ROOM as ROUNDABOUT_ROOM } from '../../client/src/roundabout/protocol
 import { RK_ROOM } from '../../client/src/racket/protocol';
 import { DW_ROOM } from '../../client/src/dead/protocol';
 import { TC_ROOM } from '../../client/src/crowd/protocol';
+import { HB_ROOM } from '../../client/src/baked/protocol';
+import { MS_ROOM } from '../../client/src/motion/protocol';
 import { SP_ROOM } from '../../client/src/spin/protocol';
 import { BF_ROOM } from '../../client/src/bars/protocol';
 import { LF_ROOM } from '../../client/src/live/protocol';
@@ -101,7 +105,7 @@ interface ExpressLike {
   use(handler: (req: IncomingMessage, res: ServerResponse, next: Next) => void): void;
 }
 
-const ISOLATED_PAGES = /^\/(punchline-press|out-of-context|roundabout|dead-wrong|tough-crowd|slingularity|spinnacle|bar-fight)\/?(index\.html)?$/;
+const ISOLATED_PAGES = /^\/(punchline-press|out-of-context|roundabout|dead-wrong|tough-crowd|half-baked|motion-sickness|slingularity|spinnacle|bar-fight)\/?(index\.html)?$/;
 
 /** Minimal static file handler for client/dist: one page per game, plus the hub at /. */
 function serveClient(req: IncomingMessage, res: ServerResponse, next: Next): void {
@@ -180,6 +184,8 @@ server.define(ROUNDABOUT_ROOM, RoundaboutRoom);
 server.define(RK_ROOM, RacketRoom);
 server.define(DW_ROOM, DeadRoom);
 server.define(TC_ROOM, CrowdRoom);
+server.define(HB_ROOM, BakedRoom);
+server.define(MS_ROOM, MotionRoom);
 server.define(SP_ROOM, SpinRoom);
 server.define(BF_ROOM, BarRoom);
 server.define(LF_ROOM, LiveFireRoom);
