@@ -29,7 +29,7 @@ function rng(seed: number): () => number {
 type Edge = { n: [number, number]; along: 'x' | 'z'; len: number };
 
 /** Every model the scenery can use (preloaded with the match). */
-export const BACKDROP_MODELS = ['prop-tree-1', 'prop-tree-2', 'prop-tree-3', 'prop-metalfence', 'prop-container-long', 'prop-barrier-large', 'prop-debris-brokencar', 'prop-tank', 'prop-debris-pile', 'prop-debris-tires', 'prop-watertank-floor', 'prop-streetlight'];
+export const BACKDROP_MODELS = ['prop-tree-1', 'prop-tree-2', 'prop-tree-3', 'prop-metalfence', 'prop-container-long', 'prop-barrier-large', 'prop-debris-brokencar', 'prop-car-sedan', 'prop-car-hatch', 'prop-car-pickup', 'prop-car-van', 'prop-tank', 'prop-debris-pile', 'prop-debris-tires', 'prop-watertank-floor', 'prop-streetlight'];
 
 export function backdrop(map: MapDef): BackdropData {
   const [hx, hz] = map.half;
@@ -166,7 +166,7 @@ export function backdrop(map: MapDef): BackdropData {
       }
       for (let i = 0; i < 3; i++) {
         const [x, z] = at(e, r(-e.len, e.len), r(8, 30));
-        prop(pick(['prop-debris-brokencar', 'prop-tank', 'prop-debris-pile', 'prop-debris-tires', 'prop-watertank-floor']), x, z, Math.floor(R() * 4), pick([1, 1.4, 2]), '#9a8a70');
+        prop(pick(['prop-debris-brokencar', 'prop-car-sedan', 'prop-car-hatch', 'prop-car-pickup', 'prop-car-van', 'prop-tank', 'prop-debris-pile', 'prop-debris-tires', 'prop-watertank-floor']), x, z, Math.floor(R() * 4), pick([1, 1.4, 2]), '#9a8a70');
       }
       // Mesas: stacked slabs.
       for (let i = 0; i < 2; i++) {
@@ -205,9 +205,24 @@ export function backdrop(map: MapDef): BackdropData {
           const dep = r(14, 22);
           const h = row ? r(45, 110) : r(14, 48);
           const d0 = row ? r(44, 52) : 18;
-          rect(e, t, t + w, d0, d0 + dep, 0, h, 'facade', pick(tints));
-          rect(e, t - 0.4, t + w + 0.4, d0 - 0.4, d0 + dep + 0.4, h, h + 0.6, 'concrete');
-          if (!row) rect(e, t, t + w, d0 - 0.15, d0 + 0.2, 0, 4.2, 'paint', pick(['#c84a3a', '#3a6ab8', '#d8b048', '#2a2a2e', '#3a8a5a']));
+          const tint = pick(tints);
+          // Tall blocks step back once or twice; every roof carries its plant room.
+          const step = h > 40 ? r(0.5, 0.75) * h : h;
+          rect(e, t, t + w, d0, d0 + dep, 0, step, 'facade', tint);
+          rect(e, t - 0.3, t + w + 0.3, d0 - 0.3, d0 + dep + 0.3, step, step + 0.9, 'concrete', tint);
+          if (step < h) {
+            rect(e, t + w * 0.14, t + w * 0.86, d0 + dep * 0.14, d0 + dep * 0.86, step, h, 'facade', tint);
+            rect(e, t + w * 0.14 - 0.3, t + w * 0.86 + 0.3, d0 + dep * 0.14 - 0.3, d0 + dep * 0.86 + 0.3, h, h + 0.8, 'concrete', tint);
+          }
+          rect(e, t + w * 0.3, t + w * 0.62, d0 + dep * 0.35, d0 + dep * 0.7, h, h + r(2.2, 4), 'corrugated', '#7c8084');
+          if (!row) {
+            // Street level: dark shopfronts between piers under a fascia.
+            rect(e, t, t + w, d0 - 0.12, d0 + 0.2, 0.5, 3.1, 'glass', '#46525c');
+            rect(e, t, t + w, d0 - 0.16, d0 + 0.2, 0, 0.5, 'concrete', '#8c867c');
+            rect(e, t, t + w, d0 - 0.4, d0 + 0.2, 3.1, 3.9, 'paint', pick(['#6b3a34', '#34485c', '#7a6a44', '#2e3134', '#3c5546', '#8a857a']));
+            const bays = Math.round(w / 4.2);
+            for (let k = 0; k <= bays; k++) { const x = t + (w * k) / bays; rect(e, Math.max(t, x - 0.3), Math.min(t + w, x + 0.3), d0 - 0.24, d0 + 0.2, 0, 3.1, 'concrete', tint); }
+          }
           t += w + (row ? r(4, 10) : r(0.5, 2));
         }
       }

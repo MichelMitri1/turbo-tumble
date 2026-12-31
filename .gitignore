@@ -8,3 +8,17 @@ client/.cert/
 server/data/
 .env
 .env.*
+__pycache__/
+# Built by tools/blender/build.sh from the scripts next to it (hundreds of MB)
+assets-src/crumple/raw/
+assets-src/crumple/blend/
+assets-src/crumple/logs/
+# Zero Hour: rebuilt by tools/blender/zh/build.sh (the .blend sources are kept)
+assets-src/zero-hour/raw/
+assets-src/zero-hour/shots/
+assets-src/zero-hour/src/
+*.blend1
+
+# Bloodwork build and test scratch
+tools/bloodwork/.run/
+assets-src/bloodwork/raw/

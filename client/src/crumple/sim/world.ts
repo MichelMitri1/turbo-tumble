@@ -9,6 +9,9 @@ import type { Vehicle } from './vehicle';
 
 export const HZ = 2000;
 export const DT = 1 / HZ;
+/** Driver inputs, gearbox and assists run at a fixed 50 Hz so every machine (and the server) agrees. */
+export const TICK_STEPS = 40;
+export const TICK_DT = TICK_STEPS / HZ;
 const K_CAR = 3.2e6;
 const C_CAR = 4200;
 const THICK = 0.32;
@@ -27,6 +30,8 @@ export class PhysicsWorld {
   private nodeBuf = new Int32Array(512);
   private triBuf = new Int32Array(2048);
   private nextId = 1;
+  /** What this step's contacts between cars have done so far to the speed of each car's nodes. */
+  private readonly hits = new Map<Vehicle, { dv: Float64Array; used: boolean }>();
 
   constructor(hf: Heightfield, statics: Statics) {
     this.hf = hf;
@@ -41,39 +46,81 @@ export class PhysicsWorld {
   remove(v: Vehicle): void {
     const i = this.vehicles.indexOf(v);
     if (i >= 0) this.vehicles.splice(i, 1);
+    this.hits.delete(v);
   }
 
+  /** Fixed ticks run so far. */
+  tick = 0;
+  private sub = 0;
+  /** Runs right before each tick (set inputs here for repeatable runs). */
+  onTick: ((tick: number) => void) | null = null;
+  /** Runs after each physics step (moves the kinematic cars). */
+  onSub: ((dt: number) => void) | null = null;
+  /** Ticks run so far, with the part of the current one. */
+  get now(): number {
+    return this.sub === 0 ? this.tick : this.tick - 1 + this.sub / TICK_STEPS;
+  }
+
+  /** Advance by real time (scaled). */
   step(frameDt: number): void {
-    for (const v of this.vehicles) {
-      v.crashEnergy = 0;
-      v.frameUpdate(this.paused ? 0 : frameDt * this.timeScale);
-    }
+    for (const v of this.vehicles) v.crashEnergy = 0;
     if (this.paused) return;
     this.acc += Math.min(frameDt, 1 / 20) * this.timeScale;
-    const maxSteps = Math.ceil(HZ / 30);
-    let steps = 0;
+    const maxSteps = Math.ceil(HZ / 20);
     const t0 = performance.now();
-    while (this.acc >= DT && steps < maxSteps) {
-      this.acc -= DT;
-      steps++;
-      for (const v of this.vehicles) v.forces(DT, this.hf, this.statics);
-      const vs = this.vehicles;
+    const steps = Math.min(maxSteps, Math.floor(this.acc / DT));
+    this.acc -= steps * DT;
+    if (steps === maxSteps) this.acc = 0;
+    this.substeps(steps);
+    this.lastSteps = steps;
+    this.stepMs = performance.now() - t0;
+  }
+
+  /** Go back to the start of tick `t` (the owner has restored the cars) and run up to the present again. */
+  rerun(t: number): void {
+    const steps = (this.sub === 0 ? this.tick : this.tick - 1) * TICK_STEPS + this.sub - t * TICK_STEPS;
+    this.tick = t;
+    this.sub = 0;
+    this.substeps(steps);
+  }
+
+  /** Advance an exact number of physics steps. */
+  substeps(count: number): void {
+    const vs = this.vehicles;
+    for (let k = 0; k < count; k++) {
+      if (this.sub === 0) {
+        this.onTick?.(this.tick);
+        for (const v of vs) if (!v.kinematic) v.frameUpdate(TICK_DT);
+        this.tick++;
+      }
+      this.sub = (this.sub + 1) % TICK_STEPS;
+      for (let i = 0; i < vs.length; i++) if (!vs[i]!.kinematic) vs[i]!.forces(DT, this.hf, this.statics);
+      for (const h of this.hits.values())
+        if (h.used) {
+          h.dv.fill(0);
+          h.used = false;
+        }
       for (let i = 0; i < vs.length; i++)
         for (let j = i + 1; j < vs.length; j++) {
           const a = vs[i]!.aabb;
           const b = vs[j]!.aabb;
           if (a[0]! > b[3]! + 0.6 || b[0]! > a[3]! + 0.6 || a[1]! > b[4]! + 0.6 || b[1]! > a[4]! + 0.6 || a[2]! > b[5]! + 0.6 || b[2]! > a[5]! + 0.6) continue;
+          if (vs[i]!.kinematic && vs[j]!.kinematic) continue;
           this.collide(vs[i]!, vs[j]!);
           this.collide(vs[j]!, vs[i]!);
         }
-      for (const v of vs) v.integrate(DT);
+      for (let i = 0; i < vs.length; i++) if (!vs[i]!.kinematic) vs[i]!.integrate(DT);
+      this.onSub?.(DT);
     }
-    if (steps === maxSteps) this.acc = 0;
-    this.lastSteps = steps;
-    this.stepMs = performance.now() - t0;
   }
 
-  /** Nodes of A against the hull triangles of B. */
+  private hit(v: Vehicle): { dv: Float64Array; used: boolean } {
+    let h = this.hits.get(v);
+    if (!h) this.hits.set(v, (h = { dv: new Float64Array(v.n * 3), used: false }));
+    return h;
+  }
+
+  /** Nodes of A against the hull triangles of B. Scraps that have come off are part of neither. */
   private collide(A: Vehicle, B: Vehicle): void {
     const bb = B.aabb;
     const ab = A.aabb;
@@ -85,7 +132,7 @@ export class PhysicsWorld {
       const x = PA[i * 3]!,
         y = PA[i * 3 + 1]!,
         z = PA[i * 3 + 2]!;
-      if (x < bb[0]! - m || x > bb[3]! + m || y < bb[1]! - m || y > bb[4]! + m || z < bb[2]! - m || z > bb[5]! + m) continue;
+      if (x < bb[0]! - m || x > bb[3]! + m || y < bb[1]! - m || y > bb[4]! + m || z < bb[2]! - m || z > bb[5]! + m || A.scrap(i)) continue;
       this.nodeBuf[nn++] = i;
     }
     if (!nn) return;
@@ -106,6 +153,7 @@ export class PhysicsWorld {
       const y0 = Math.min(PB[a + 1]!, PB[b + 1]!, PB[c + 1]!),
         y1 = Math.max(PB[a + 1]!, PB[b + 1]!, PB[c + 1]!);
       if (y1 < ab[1]! - m || y0 > ab[4]! + m) continue;
+      if (B.scrap(H[t]!) || B.scrap(H[t + 1]!) || B.scrap(H[t + 2]!)) continue;
       this.triBuf[nt++] = t;
     }
     if (!nt) return;
@@ -113,6 +161,10 @@ export class PhysicsWorld {
       VB = B.vel,
       FA = A.frc,
       FB = B.frc;
+    const hA = this.hit(A),
+      hB = this.hit(B);
+    const DA = hA.dv,
+      DB = hB.dv;
     for (let k = 0; k < nn; k++) {
       const i = this.nodeBuf[k]!;
       const o = i * 3;
@@ -202,11 +254,17 @@ export class PhysicsWorld {
       if (fn <= 0) continue;
       // Never push the pair apart faster than MAX_SEP this step. A folded, non-convex hull can
       // suddenly put a node deep "behind" a face; an unbounded spring would fire it off at
-      // hundreds of m/s.
+      // hundreds of m/s. Contacts take turns: each one counts what the ones before it have already done,
+      // or several nodes pushing at the same light one would each correct the whole of its speed, throw it
+      // back harder than it came and so make energy out of nothing.
       const MA = A.mass,
         MB = B.mass;
       const invM = 1 / MA[i]! + (bu * bu) / MB[H[best]!]! + (bv * bv) / MB[H[best + 1]!]! + (bw * bw) / MB[H[best + 2]!]!;
-      const fCap = (MAX_SEP - vn) / (DT * invM);
+      const done =
+        (DA[o]! - DB[a]! * bu - DB[b]! * bv - DB[c]! * bw) * bnx +
+        (DA[o + 1]! - DB[a + 1]! * bu - DB[b + 1]! * bv - DB[c + 1]! * bw) * bny +
+        (DA[o + 2]! - DB[a + 2]! * bu - DB[b + 2]! * bv - DB[c + 2]! * bw) * bnz;
+      const fCap = (MAX_SEP - vn - done) / (DT * invM);
       if (fCap <= 0) continue;
       if (fn > fCap) fn = fCap;
       let fx = fn * bnx,
@@ -218,7 +276,7 @@ export class PhysicsWorld {
         tz = rvz - vn * bnz;
       const vt = Math.sqrt(tx * tx + ty * ty + tz * tz);
       if (vt > 1e-3) {
-        const ft = Math.min(0.35 * fn, (vt * A.mass[i]!) / DT * 0.3) / vt;
+        const ft = Math.min(0.35 * fn, (vt * Math.min(0.3 * MA[i]!, 1 / invM)) / DT) / vt;
         fx -= tx * ft;
         fy -= ty * ft;
         fz -= tz * ft;
@@ -235,6 +293,29 @@ export class PhysicsWorld {
       FB[c] -= fx * bw;
       FB[c + 1] -= fy * bw;
       FB[c + 2] -= fz * bw;
+      if (!A.kinematic) A.leanedOn(i, fx, fy, fz, DT);
+      if (!B.kinematic) {
+        B.leanedOn(H[best]!, -fx * bu, -fy * bu, -fz * bu, DT);
+        B.leanedOn(H[best + 1]!, -fx * bv, -fy * bv, -fz * bv, DT);
+        B.leanedOn(H[best + 2]!, -fx * bw, -fy * bw, -fz * bw, DT);
+      }
+      const ma = DT / MA[i]!,
+        m1 = (DT * bu) / MB[H[best]!]!,
+        m2 = (DT * bv) / MB[H[best + 1]!]!,
+        m3 = (DT * bw) / MB[H[best + 2]!]!;
+      DA[o] += fx * ma;
+      DA[o + 1] += fy * ma;
+      DA[o + 2] += fz * ma;
+      DB[a] -= fx * m1;
+      DB[a + 1] -= fy * m1;
+      DB[a + 2] -= fz * m1;
+      DB[b] -= fx * m2;
+      DB[b + 1] -= fy * m2;
+      DB[b + 2] -= fz * m2;
+      DB[c] -= fx * m3;
+      DB[c + 1] -= fy * m3;
+      DB[c + 2] -= fz * m3;
+      hA.used = hB.used = true;
     }
   }
 }

@@ -7,6 +7,7 @@
 import { Heightfield, Surf } from '../sim/heightfield';
 import { Statics } from '../sim/statics';
 import { mulberry, smoothstep } from './noise';
+import { buildTrackside, roadsideSigns, type Trackside } from './trackside';
 
 export type RoadKind = 'highway' | 'road' | 'dirt' | 'track';
 
@@ -34,6 +35,12 @@ export interface RoadDef {
   /** Fixed elevation instead of following the terrain (test tracks). */
   flatY?: number;
   oneWay?: boolean;
+  /** Race circuit: gets kerbs, run-off, tire walls, boards and a start gantry (world/trackside.ts). */
+  circuit?: string;
+  /** Where that circuit's start line is, as a fraction of the road's length. */
+  start?: number;
+  /** Earth tabletops across the whole road: take-off at fraction `at`, height, ramp and top lengths (m). */
+  jumps?: { at: number; h: number; up: number; top: number; down: number }[];
 }
 
 export interface BoxProp {
@@ -48,6 +55,18 @@ export interface BoxProp {
   pitch: number;
   roll: number;
   color?: string;
+  /** How a building is drawn. */
+  style?: 'house' | 'shop' | 'block' | 'hall' | 'pit' | 'tower' | 'stand' | 'canopy' | 'pump';
+}
+
+/** Light roadside furniture that a car knocks over (drawn and animated only; it has no collider). */
+export interface Knock {
+  kind: 'cone' | 'post' | 'chevron' | 'board' | 'sign';
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  label?: string;
 }
 
 export interface MapDef {
@@ -117,6 +136,13 @@ export interface BuiltMap {
   props: BoxProp[];
   rails: { x: Float32Array; y: Float32Array; z: Float32Array; n: number }[];
   barriers: { x: Float32Array; y: Float32Array; z: Float32Array; n: number }[];
+  /** Kerbs, tire walls, gantries and the rest of a race track. */
+  trackside: Trackside;
+  knocks: Knock[];
+  /** Street lamps: base position, heading of the arm. */
+  lamps: { x: number; y: number; z: number; yaw: number }[];
+  /** Pavements in town: road index, sample range. */
+  walks: { road: number; i0: number; i1: number }[];
   /** Distance to the nearest road per heightfield vertex (for scattering). */
   roadDist: Float32Array;
 }
@@ -133,7 +159,7 @@ export interface BuildCtx {
 
 const SPACING = 2;
 
-function catmull(pts: [number, number][], closed: boolean, spacing: number): [number, number][] {
+export function catmull(pts: [number, number][], closed: boolean, spacing: number): [number, number][] {
   const P = closed ? pts : [pts[0]!, ...pts, pts[pts.length - 1]!];
   const segs = closed ? P.length : P.length - 3;
   const out: [number, number][] = [];
@@ -279,6 +305,16 @@ export function buildMap(def: MapDef): BuiltMap {
     if (d.minY !== undefined) for (let i = 0; i < r.n; i++) r.y[i] = Math.max(r.y[i]!, d.minY);
   };
   roads.forEach(profile);
+  for (const r of roads)
+    for (const j of r.def.jumps ?? []) {
+      const s0 = j.at * r.s[r.n - 1]!;
+      for (let i = 0; i < r.n; i++) {
+        const d = r.s[i]! - s0;
+        if (d < 0 || d > j.up + j.top + j.down) continue;
+        // Concave run-up to a crisp lip, flat top, smooth landing.
+        r.y[i] = r.y[i]! + j.h * (d < j.up ? (d / j.up) ** 1.35 : d < j.up + j.top ? 1 : 1 - smoothstep(0, j.down, d - j.up - j.top));
+      }
+    }
   // Junctions: a road that starts or ends on another road meets it at that road's height.
   roads.forEach((r, ri) => {
     if (r.closed) return;
@@ -373,6 +409,7 @@ export function buildMap(def: MapDef): BuiltMap {
 
   // Bake roads into the heightfield.
   const best = new Float32Array(W * W).fill(1e9);
+  const bestD = new Float32Array(W * W).fill(1e9);
   const bestH = new Float32Array(W * W);
   const bestKind = new Int8Array(W * W).fill(-1);
   const bestEmb = new Float32Array(W * W);
@@ -382,6 +419,12 @@ export function buildMap(def: MapDef): BuiltMap {
       if (r.bridge[i]) continue;
       const cx = r.x[i]!,
         cz = r.z[i]!;
+      // Grade and change of bank along the road, so the surface is continuous between samples.
+      const ia = r.closed ? (i - 1 + r.n) % r.n : Math.max(0, i - 1),
+        ib = r.closed ? (i + 1) % r.n : Math.min(r.n - 1, i + 1);
+      const run = Math.hypot(r.x[ib]! - r.x[ia]!, r.z[ib]! - r.z[ia]!) || 1;
+      const grade = (r.y[ib]! - r.y[ia]!) / run,
+        twist = (r.bank[ib]! - r.bank[ia]!) / run;
       // Embankment widens with the cut / fill depth (≈ 1 : 2.2 slopes).
       const emb = Math.min(90, (r.def.kind === 'track' ? 26 : 16) + 2.2 * Math.abs(r.y[i]! - tH(cx, cz)));
       const reach = r.halfW + sh + emb;
@@ -401,10 +444,13 @@ export function buildMap(def: MapDef): BuiltMap {
           const d = Math.abs(lat);
           if (d > reach) continue;
           const k = iz * W + ix;
-          if (d < best[k]!) {
+          // The closest sample wins (of any road), but a track never cuts through a paved one's bed.
+          const q = d + Math.abs(along) * 0.5 + (r.def.kind === 'dirt' ? 10 : 0);
+          if (q < bestD[k]!) {
+            bestD[k] = q;
             best[k] = d;
             const crown = r.def.kind === 'highway' ? 0 : -0.015 * Math.min(d, r.halfW);
-            bestH[k] = r.y[i]! + r.bank[i]! * Math.max(-r.halfW - sh, Math.min(r.halfW + sh, -lat)) + crown;
+            bestH[k] = r.y[i]! + grade * along + (r.bank[i]! + twist * along) * Math.max(-r.halfW - sh, Math.min(r.halfW + sh, -lat)) + crown;
             bestKind[k] = ri;
             bestEmb[k] = emb;
           }
@@ -456,7 +502,23 @@ export function buildMap(def: MapDef): BuiltMap {
     }
 
   const statics = new Statics();
-  const map: BuiltMap = { def, hf, statics, roads, lanes: [], trees: [], props: [], rails: [], barriers: [], roadDist };
+  const map: BuiltMap = { def, hf, statics, roads, lanes: [], trees: [], props: [], rails: [], barriers: [], trackside: { kerbs: [], tires: [], barriers: [], gantries: [] }, knocks: [], lamps: [], walks: [], roadDist };
+
+  // Guard rails open where another road comes through on the level.
+  const opening = (r: BuiltRoad, x: number, z: number, y: number): boolean =>
+    roads.some((q) => {
+      if (q === r || !near(q, x, z, q.halfW + 2)) return false;
+      let k = 0,
+        d = 1e9;
+      for (let i = 0; i < q.n; i++) {
+        const e = Math.hypot(q.x[i]! - x, q.z[i]! - z);
+        if (e < d) {
+          d = e;
+          k = i;
+        }
+      }
+      return !q.bridge[k] && Math.abs(q.y[k]! - y) < 2.5;
+    });
 
   // Bridges, rails and median barriers.
   for (const r of roads) {
@@ -496,6 +558,7 @@ export function buildMap(def: MapDef): BuiltMap {
         const off = (r.halfW + (r.def.shoulder ?? (r.def.kind === 'highway' ? 3 : 1.4)) * (isBridge ? 0.4 : 0.92)) * side;
         const rx = mx + nx * off,
           rz = mz + nz * off;
+        if (!isBridge && opening(r, rx, rz, my)) continue;
         const ry = isBridge ? my - bankA * off : Math.max(hf.height(rx, rz), my - bankA * off - 0.4);
         statics.addBox(rx, ry + 0.45, rz, 0.3, 0.9, len + 0.2, yaw, pitch, 0, 'rail', 0.4);
       }
@@ -521,6 +584,10 @@ export function buildMap(def: MapDef): BuiltMap {
         const off = (r.halfW + (r.def.shoulder ?? (r.def.kind === 'highway' ? 3 : 1.4)) * (isBridge ? 0.4 : 0.92)) * side;
         const rx = r.x[a]! + nx * off,
           rz = r.z[a]! + nz * off;
+        if (!isBridge && opening(r, rx, rz, r.y[a]!)) {
+          flush();
+          continue;
+        }
         const ry = isBridge ? r.y[a]! - r.bank[a]! * off : Math.max(hf.height(rx, rz), r.y[a]! - r.bank[a]! * off - 0.4);
         pts.push(rx, ry, rz);
       }
@@ -571,11 +638,28 @@ export function buildMap(def: MapDef): BuiltMap {
     ground: (x, z) => hf.height(x, z),
     prop(p) {
       const full: BoxProp = { cy: hf.height(p.cx, p.cz) + p.sy / 2, yaw: 0, pitch: 0, roll: 0, ...p };
+      if (full.kind === 'cone') {
+        map.knocks.push({ kind: 'cone', x: full.cx, y: full.cy - full.sy / 2, z: full.cz, yaw: rnd() * 6 });
+        return;
+      }
       map.props.push(full);
-      if (full.kind !== 'cone') statics.addBox(full.cx, full.cy, full.cz, full.sx, full.sy, full.sz, full.yaw, full.pitch, full.roll, full.kind, full.kind === 'ramp' ? 0.9 : 0.5, full.kind === 'ramp' ? Surf.Concrete : Surf.Concrete);
+      statics.addBox(full.cx, full.cy, full.cz, full.sx, full.sy, full.sz, full.yaw, full.pitch, full.roll, full.kind, full.kind === 'ramp' ? 0.9 : 0.5, Surf.Concrete);
     },
     lineRoad(ri, from, to, o) {
       const r = roads[ri]!;
+      const i0 = Math.floor(from * (r.n - 1)),
+        i1 = Math.floor(to * (r.n - 1));
+      map.walks.push({ road: ri, i0, i1 });
+      // Street lamps, alternating sides.
+      for (let i = i0 + 6, k = 0; i < i1; i += 17, k++) {
+        const side = k % 2 ? 1 : -1;
+        const x = r.x[i]! - r.tz[i]! * side * (r.halfW + 1.2),
+          z = r.z[i]! + r.tx[i]! * side * (r.halfW + 1.2);
+        if (roads.some((q, qi) => qi !== ri && near(q, x, z, q.halfW + 2.5))) continue;
+        const y = hf.height(x, z);
+        map.lamps.push({ x, y, z, yaw: Math.atan2(r.tz[i]! * side, -r.tx[i]! * side) });
+        statics.addBox(x, y + 2, z, 0.22, 4, 0.22, 0, 0, 0, 'pole');
+      }
       for (const side of [-1, 1]) {
         let s = r.s[Math.floor(from * (r.n - 1))]!;
         const sEnd = r.s[Math.floor(to * (r.n - 1))]!;
@@ -615,7 +699,7 @@ export function buildMap(def: MapDef): BuiltMap {
               }
             }
           if (clear && rnd() > 0.12) {
-            const b: BoxProp = { kind: 'building', cx, cy: base + hgt / 2, cz, sx: dep, sy: hgt, sz: wid, yaw, pitch: 0, roll: 0, color: o.colors[Math.floor(rnd() * o.colors.length)]! };
+            const b: BoxProp = { kind: 'building', cx, cy: base + hgt / 2, cz, sx: dep, sy: hgt, sz: wid, yaw, pitch: 0, roll: 0, color: o.colors[Math.floor(rnd() * o.colors.length)]!, style: hgt < 6.6 ? 'house' : ri === 1 ? 'shop' : 'block' };
             map.props.push(b);
             statics.addBox(b.cx, b.cy, b.cz, b.sx, b.sy, b.sz, yaw, 0, 0, 'building');
           }
@@ -625,8 +709,17 @@ export function buildMap(def: MapDef): BuiltMap {
     },
   };
   def.build?.(ctx);
+  buildTrackside(ctx);
+  roadsideSigns(ctx);
 
-  // Trees.
+  // Trees, clear of buildings, stands and tire walls.
+  const occupied = new Set<string>();
+  for (const b of statics.boxes) {
+    if (b.kind === 'rail' || b.kind === 'barrier' || b.kind === 'deck') continue;
+    const r = Math.hypot(b.hx, b.hz) + 5;
+    for (let u = -r; u <= r; u += 4) for (let w = -r; w <= r; w += 4) occupied.add(`${Math.floor((b.cx + u) / 4)},${Math.floor((b.cz + w) / 4)}`);
+  }
+  const blocked = (x: number, z: number) => occupied.has(`${Math.floor(x / 4)},${Math.floor(z / 4)}`);
   const T = def.trees;
   const maxSlope = T.maxSlope ?? 0.6;
   const cellT = 9;
@@ -644,6 +737,7 @@ export function buildMap(def: MapDef): BuiltMap {
       if (sl > maxSlope) continue;
       const sfc = hf.surfaceAt(px, pz);
       if (sfc === Surf.Asphalt || sfc === Surf.Concrete || sfc === Surf.Gravel) continue;
+      if (blocked(px, pz)) continue;
       const dens = T.density * (0.5 + 0.5 * Math.sin(px * 0.011 + Math.cos(pz * 0.007) * 2) * Math.cos(pz * 0.013 - px * 0.004));
       if (rnd() > dens) continue;
       const kind = Math.floor(rnd() * T.kinds.length);
@@ -654,6 +748,12 @@ export function buildMap(def: MapDef): BuiltMap {
     }
   statics.finalize();
   return map;
+}
+
+/** Is a road's centreline within `lim` metres of a point? */
+export function near(r: BuiltRoad, x: number, z: number, lim: number): boolean {
+  for (let j = 0; j < r.n; j += 2) if ((r.x[j]! - x) ** 2 + (r.z[j]! - z) ** 2 < lim * lim) return true;
+  return false;
 }
 
 /** World position and heading of a spawn. */
@@ -674,4 +774,13 @@ export function spawnPose(map: BuiltMap, k: number): { x: number; y: number; z: 
 /** Ground height including bridge decks (spawn helper). */
 export function surfaceY(map: BuiltMap, x: number, z: number): number {
   return Math.max(map.hf.height(x, z), map.statics.topAt(x, z));
+}
+/** Which way is up on the ground there, from its height a metre either side. */
+export function slopeAt(map: BuiltMap, x: number, z: number): [number, number, number] {
+  const a = (surfaceY(map, x - 1, z) - surfaceY(map, x + 1, z)) / 2,
+    b = (surfaceY(map, x, z - 1) - surfaceY(map, x, z + 1)) / 2;
+  // A step beside the spot (a wall, a ledge) is not a slope.
+  if (Math.hypot(a, b) > 0.9) return [0, 1, 0];
+  const l = Math.hypot(a, 1, b);
+  return [a / l, 1 / l, b / l];
 }

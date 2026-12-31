@@ -6,19 +6,19 @@
  * Plays in VR through WebXR (two tracked hands: trigger/grip to grab, swing and let go to throw, slam
  * the ground for rocks, squeeze hard to crush) or on a screen (mouse aims the hand).
  */
-import '../bloodwork/styles.css';
+import './body/styles.css';
 import './styles.css';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { PARTS } from '../bloodwork/anatomy';
-import { OUTFITS, loadTemplate, type Template } from '../bloodwork/assets';
-import { sever, type ShotCtx } from '../bloodwork/ballistics';
-import { Gore } from '../bloodwork/blood';
-import { GoreAudio } from '../bloodwork/audio';
-import { GROUP, RAG_HOOKS, groups } from '../bloodwork/ragdoll';
-import type { SkinWorld } from '../bloodwork/skin';
-import { Subject } from '../bloodwork/subject';
-import { World } from '../bloodwork/world';
+import { PARTS } from './body/anatomy';
+import { OUTFITS, loadTemplate, type Template } from './body/assets';
+import { sever, type ShotCtx } from './body/ballistics';
+import { Gore } from './body/blood';
+import { GoreAudio } from './body/audio';
+import { GROUP, RAG_HOOKS, groups } from './body/ragdoll';
+import type { SkinWorld } from './body/skin';
+import { Subject } from './body/subject';
+import { World } from './body/world';
 import { GiantHand } from './hands';
 import { S, buildValley, heightAt, isRock, normalAt, type Tree, type Valley } from './terrain';
 import { Sfx } from './sfx';

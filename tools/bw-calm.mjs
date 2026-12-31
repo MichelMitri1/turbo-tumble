@@ -1,0 +1,7 @@
+/** Calm people over twelve seconds, a frame a second. */
+export default async ({ shot, ev, waitFor }) => {
+  await waitFor(() => window.__bw?.phase === 'menu', 60000);
+  await ev(async () => { const b = window.__bw; await b.start(); b.manual = true; b.ui.hidden = true; b.ui.playing(true); const s = b.session; s.player.teleport(new b.Vector3(9, 0, -5)); for (const a of [...s.sim.people]) s.remove(a); const ids = ['m08', 'f08', 'm12', 'f14']; for (let i = 0; i < 4; i++) await s.spawn({ who: ids[i], at: new b.Vector3(-1.2 + i * 1.1, 0, 0), yaw: 0.1 });
+    window.log = []; b.view = (c) => { const p = s.sim.people.map((a) => a.rag.p[0]); const x = p.reduce((q, v) => q + v.x, 0) / 4, z = p.reduce((q, v) => q + v.z, 0) / 4; c.position.set(x, 1.5, z + 4.6); c.lookAt(x, .9, z); c.fov = 48; c.updateProjectionMatrix(); c.updateMatrixWorld(); }; });
+  for (let i = 0; i < 12; i++) { await ev(() => window.__bw.advance(1)); await shot(`c${i}`); console.log(i, JSON.stringify(await ev(() => window.__bw.session.sim.people.map((a) => [a.mood, +a.startle.toFixed(2), +a.ward.toFixed(2), +a.guardW.toFixed(2), +a.speed.toFixed(2), a.mp.clip?.name ?? a.mp.f, [4, 7].map((k) => { const d = a.rag.p[k + 1].clone().sub(a.rag.p[k]).normalize(); return Math.round(Math.acos(-d.y) * 57.3); }).join('/') + ' want ' + [4, 7].map((k) => { const d = a.pose.p[k + 1].clone().sub(a.pose.p[k]).normalize(); return Math.round(Math.acos(-d.y) * 57.3); }).join('/')])))); }
+};

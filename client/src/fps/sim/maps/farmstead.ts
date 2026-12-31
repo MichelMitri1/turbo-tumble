@@ -12,14 +12,14 @@ function half(b: Builder): void {
   b.table(-36, -26, 1.6, 1, 0.76, 'wood');
   b.sofa(-31, -21, 2.2, 0.9, 's', '#6a5a3a');
   // Barn: tall, open at both ends, a hayloft along the west half.
-  const red = '#8a3a2a';
+  const red = '#c47a62';
   b.with({ tint: red }, () => {
     b.wallX(-26, -10, 12, 6, 0.3, 'wood', [W(-22, 1.4, 1.2, 2.4), W(-14, 1.4, 1.2, 2.4)]);
     b.wallX(-26, -10, 26, 6, 0.3, 'wood', [D(-18, 1.6, 2.4), W(-22, 1.4, 1.2, 2.4), W(-14, 1.4, 1.2, 2.4)]);
     b.wallZ(12, 26, -26, 6, 0.3, 'wood', [[16, 22, 0, 4.4]]);
     b.wallZ(12, 26, -10, 6, 0.3, 'wood', [[16, 22, 0, 4.4]]);
   });
-  b.with({ roof: true, tint: '#5a4a44' }, () => b.box(-26.4, 6, 11.6, -9.6, 6.2, 26.4, 'shingle'));
+  b.with({ roof: true, tint: '#86766e' }, () => b.box(-26.4, 6, 11.6, -9.6, 6.2, 26.4, 'shingle'));
   b.roofTop(-26.6, 11.4, -9.4, 26.6, 6.2, true, '#5a4a44', 5, 0.6);
   b.floor(-26, 12, -10, 26, 'dirt', '#a88a5a');
   b.slab(-25.8, 12.2, -19, 25.8, 3.2, 0.25, 'wood', [[-25.8, 12.2, -24.2, 18.6]]);

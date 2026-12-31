@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /**
  * Weapon camos, CoD-style: base camos unlock with kills on that weapon, then
  * the mastery camos (Gold → Platinum → Diamond → Dark Matter).
- * Rendered with a triplanar shader in object space (the gun models have no UVs).
+ * Rendered with a triplanar shader in object space (the pattern runs unbroken across parts).
  */
 export interface Camo {
   id: string;
@@ -95,7 +95,10 @@ vec3 camoColor(vec3 p, int pat, vec3 c1, vec3 c2, vec3 c3, float t, out float sp
 }
 `;
 
-const BODY = /^(main|maindark|mainlight|wood|darkwood|black|black2|grey|gray|plastic|green|brown)/i;
+/** Which finishes take paint: receivers, furniture and magazines (not the barrel steel, rubber, brass or glass). */
+const BODY = /^(alu|poly|tan|olive|wood|main|maindark|mainlight|darkwood|black|black2|grey|gray|plastic|green|brown)/i;
+/** Pattern repeats per metre: the guns are in metres. */
+const PATTERN = 6;
 
 /** Apply a camo to a gun model (in place). */
 export function applyCamo(gun: THREE.Object3D, camoId: string): void {
@@ -115,10 +118,14 @@ export function applyCamo(gun: THREE.Object3D, camoId: string): void {
       const u = { c1: { value: new THREE.Color(c.c1) }, c2: { value: new THREE.Color(c.c2) }, c3: { value: new THREE.Color(c.c3) }, pat: { value: c.pattern }, ctime: camoTime };
       mat.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, u);
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCamoP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCamoP = position;');
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCamoP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCamoP = position * ' + PATTERN.toFixed(1) + ';');
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>\nvarying vec3 vCamoP;\nuniform vec3 c1; uniform vec3 c2; uniform vec3 c3; uniform int pat; uniform float ctime;\nfloat camoSpark;\n${GLSL_NOISE}`)
-          .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = camoColor(vCamoP, pat, c1, c2, c3, ctime, camoSpark);')
+          .replace('#include <color_fragment>', `#include <color_fragment>
+  diffuseColor.rgb = camoColor(vCamoP, pat, c1, c2, c3, ctime, camoSpark);
+#ifdef USE_AOMAP
+  { vec3 w = texture2D(aoMap, vAoMapUv).rgb; diffuseColor.rgb *= (0.5 + 0.5 * w.r) * mix(1.0, 0.6, w.b); if (pat < 4) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32), w.g * 0.4); }
+#endif`)
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * camoSpark + (pat == 6 ? diffuseColor.rgb * 0.35 : vec3(0.0));');
       };
       // Same GLSL for every camo (only uniforms differ), so one program serves them all.

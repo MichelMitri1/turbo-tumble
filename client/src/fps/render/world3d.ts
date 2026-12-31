@@ -70,6 +70,57 @@ export function disposeTree(o: THREE.Object3D): void {
   });
 }
 
+/**
+ * Weathering for the map's surfaces, in world space so it never repeats with the texture: broad tonal drift, rain
+ * streaks down the walls and splashed dirt at their feet.
+ */
+const WEATHER_GLSL = `varying vec3 vWthP; varying vec3 vWthN; uniform float wthK;
+float wthH(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float wthNoise(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(wthH(i), wthH(i + vec3(1,0,0)), f.x), mix(wthH(i + vec3(0,1,0)), wthH(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(wthH(i + vec3(0,0,1)), wthH(i + vec3(1,0,1)), f.x), mix(wthH(i + vec3(0,1,1)), wthH(i + vec3(1,1,1)), f.x), f.y), f.z); }`;
+function weather<T extends THREE.Material>(mat: T, k: number, edge?: { size: [number, number]; soft: number }): T {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.wthK = { value: k };
+    if (edge) sh.uniforms.wthE = { value: new THREE.Vector3(edge.size[0], edge.size[1], edge.soft) };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWthP; varying vec3 vWthN;${edge ? ' varying vec2 vWthUv;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvWthP = (modelMatrix * vec4(position, 1.0)).xyz; vWthN = mat3(modelMatrix) * normal;${edge ? ' vWthUv = uv;' : ''}`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\n${WEATHER_GLSL}${edge ? '\nvarying vec2 vWthUv; uniform vec3 wthE;' : ''}`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+  {
+    float n = wthNoise(vWthP * 0.21) * 0.55 + wthNoise(vWthP * 0.83 + 7.0) * 0.3 + wthNoise(vWthP * 3.1) * 0.15;
+    diffuseColor.rgb *= mix(1.0, 0.78 + 0.44 * n, wthK);
+    if (abs(vWthN.y) < 0.5) {
+      float foot = smoothstep(0.95, 0.0, vWthP.y + (wthNoise(vec3(vWthP.xz * 2.3, 1.0)) - 0.5) * 0.8);
+      float run = smoothstep(0.55, 0.95, wthNoise(vec3(vWthP.x * 2.7 + vWthP.z * 2.7, vWthP.y * 0.22, 3.0)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.6, 0.53, 0.45), clamp(foot * 0.75 + run * 0.28, 0.0, 1.0) * wthK);
+    }
+  }${
+    edge
+      ? `
+  { vec2 q = min(vWthUv, 1.0 - vWthUv) * wthE.xy; float d = min(q.x, q.y);
+    float w = wthNoise(vec3(vWthP.xz * 0.9, 5.0)) * 0.6 + wthNoise(vec3(vWthP.xz * 3.7, 9.0)) * 0.4;
+    diffuseColor.a *= smoothstep(0.0, 0.22 + wthE.z * 0.3, d - w * wthE.z); }`
+      : ''
+  }`,
+      );
+  };
+  mat.customProgramCacheKey = () => (edge ? 'zhweatheredge' : 'zhweather');
+  return mat;
+}
+/** Paint fades outdoors: rein in the strongest tints (nothing neon next to photographed surfaces). */
+function fade(tint: string): THREE.Color {
+  const c = new THREE.Color(tint);
+  const h = c.getHSL({ h: 0, s: 0, l: 0 });
+  return c.setHSL(h.h, h.s > 0.34 ? 0.34 + (h.s - 0.34) * 0.45 : h.s, h.l);
+}
+/** Loose ground creeps over its neighbour; laid surfaces end in a line. */
+const LOOSE = new Set<Material>(['sand', 'dirt', 'grass', 'gravel', 'snow']);
+
 export function buildMap(scene: THREE.Scene, renderer: THREE.WebGLRenderer, map: MapDef): MapView {
   const group = new THREE.Group();
   const sky = SKY[map.theme.sky];
@@ -105,9 +156,10 @@ export function buildMap(scene: THREE.Scene, renderer: THREE.WebGLRenderer, map:
   scene.fog = new THREE.Fog(fogCol, map.theme.fog[1], map.theme.fog[2]);
   scene.background = fogCol.clone();
   // Image-based light from the same sky: reflections on metal and glass, soft fill everywhere.
-  const env = photo ? skyEnvironment(renderer, map.theme.sky) : null;
-  if (env) {
-    keep(env);
+  const envTarget = photo ? skyEnvironment(renderer, map.theme.sky) : null;
+  const env = envTarget?.texture;
+  if (envTarget && env) {
+    keep(envTarget);
     scene.environment = env;
     scene.environmentIntensity = sky.env;
   }
@@ -142,7 +194,7 @@ export function buildMap(scene: THREE.Scene, renderer: THREE.WebGLRenderer, map:
   };
   const ground = (w: number, d: number, y: number, color: string, offset: number) => {
     const maps = tiled(map.theme.ground, w / tile, d / tile, -w / 2 / tile, -d / 2 / tile);
-    const m = new THREE.Mesh(keep(new THREE.PlaneGeometry(w, d)), keep(new THREE.MeshStandardMaterial({ ...maps, color, polygonOffset: offset !== 0, polygonOffsetFactor: offset, polygonOffsetUnits: offset })));
+    const m = new THREE.Mesh(keep(new THREE.PlaneGeometry(w, d)), weather(keep(new THREE.MeshStandardMaterial({ ...maps, color, polygonOffset: offset !== 0, polygonOffsetFactor: offset, polygonOffsetUnits: offset })), 1));
     m.rotation.x = -Math.PI / 2;
     m.position.y = y;
     m.receiveShadow = true;
@@ -152,7 +204,8 @@ export function buildMap(scene: THREE.Scene, renderer: THREE.WebGLRenderer, map:
   ground(2 * hx + 1, 2 * hz + 1, 0.002, '#ffffff', -1);
   map.theme.patches.forEach(([x0, z0, x1, z1, mat], i) => {
     const maps = tiled(mat, (x1 - x0) / TILE[mat], (z1 - z0) / TILE[mat]);
-    const p = new THREE.Mesh(keep(new THREE.PlaneGeometry(x1 - x0, z1 - z0)), keep(new THREE.MeshStandardMaterial({ ...maps, polygonOffset: true, polygonOffsetFactor: -2 - i, polygonOffsetUnits: -2 - i })));
+    const p = new THREE.Mesh(keep(new THREE.PlaneGeometry(x1 - x0, z1 - z0)), weather(keep(new THREE.MeshStandardMaterial({ ...maps, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 - i, polygonOffsetUnits: -2 - i })), 1, { size: [x1 - x0, z1 - z0], soft: LOOSE.has(mat) || (LOOSE.has(map.theme.ground) && mat !== 'marble' && mat !== 'tile') ? 1.1 : 0.12 }));
+    p.renderOrder = -10 + i * 0.01;
     p.rotation.x = -Math.PI / 2;
     p.position.set((x0 + x1) / 2, 0.005 + i * 0.002, (z0 + z1) / 2);
     p.receiveShadow = true;
@@ -186,21 +239,26 @@ export function buildMap(scene: THREE.Scene, renderer: THREE.WebGLRenderer, map:
   const ROUGH: Partial<Record<Material, number>> = { metal: 0.6, marble: 0.3, glass: 0.15, darkwood: 0.6, paint: 0.7 };
   const SCAN_ROUGH: Partial<Record<Material, number>> = { marble: 0.55, darkwood: 0.85, tile: 0.8, metal: 0.9 };
   const METAL: Partial<Record<Material, number>> = { metal: 0.35, corrugated: 0.4, glass: 0.2 };
+  /** Kept surfaces: how much weathering reaches them. */
+  const CLEAN: Partial<Record<Material, number>> = { glass: 0, wallpaper: 0.35, marble: 0.3, tile: 0.4, carpet: 0.4, fabric: 0.4, darkwood: 0.5, facade: 0.25, hedge: 0.5 };
   for (const { mat, tint, geos } of byMat.values()) {
     const geo = keep(mergeGeometries(geos));
     for (const g of geos) g.dispose();
     const scan = surface(mat);
     const m = new THREE.Mesh(
       geo,
-      keep(
+      weather(
+        keep(
         new THREE.MeshStandardMaterial({
           map: texture(mat),
           normalMap: scan?.normal ?? null,
           roughnessMap: scan?.rough ?? null,
-          color: tint ? new THREE.Color(tint) : 0xffffff,
+          color: tint ? fade(tint) : 0xffffff,
           roughness: scan ? SCAN_ROUGH[mat] ?? 1 : ROUGH[mat] ?? 0.9,
           metalness: METAL[mat] ?? 0,
         }),
+        ),
+        CLEAN[mat] ?? 1,
       ),
     );
     m.castShadow = true;

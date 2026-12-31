@@ -7,7 +7,7 @@ import type { View } from './view';
 import { TableAudio } from './audio';
 import { FourHundredNet, OnlineLink } from './net/online';
 import type { FhLobby } from './net/protocol';
-import { bindFullscreenButton, installFullscreenKey } from '../ui/fullscreen';
+import { bindFullscreenButton, fullscreenSupported, installFullscreenKey } from '../ui/fullscreen';
 
 // ============================================================================ settings
 
@@ -172,6 +172,8 @@ app.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', (
 bindFullscreenButton($('#fullscreen'), ['⛶', '⛶']);
 installFullscreenKey();
 $('#t-fs').addEventListener('click', () => (document.fullscreenElement ? void document.exitFullscreen() : void document.documentElement.requestFullscreen?.()));
+// iPhone Safari has no fullscreen for pages: a dead button only costs space in the top bar.
+if (!fullscreenSupported()) $('#t-fs').classList.add('hidden');
 
 function seg(sel: string, v: string, pick: (v: string) => void): (v: string) => void {
   const el = $(sel);
@@ -218,12 +220,86 @@ let CW = 90;
 const pos = (seat: number) => (view ? (seat - Math.max(0, view.me) + 4) % 4 : seat);
 const seatAt = (p: number) => (view ? (p + Math.max(0, view.me)) % 4 : p);
 
+/** Phone held upright: the hand goes in two rows and the other players sit around the trick. */
+let PORTRAIT = false;
+/** The notch and home bar, so no card or name ends up under them. */
+let SAFE = { t: 0, r: 0, b: 0, l: 0 };
+/** Bottom edge of the top bar. */
+let TOP = 60;
+/** Width of a card in my hand (the table's cards use CW). */
+let HAND_CW = 90;
+/** Top edge of my hand, and the middle of the free felt where the trick goes. */
+let HAND_TOP = 0;
+let MID_Y = 0;
+
+function readSafe(): void {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+  document.body.appendChild(probe);
+  const cs = getComputedStyle(probe);
+  SAFE = { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
+  probe.remove();
+}
+
 function measure(): void {
-  const r = $('#table').getBoundingClientRect();
+  const table = $('#table');
+  const r = table.getBoundingClientRect();
   W = r.width;
   H = r.height;
-  CW = Math.max(54, Math.min(W * 0.078, H * 0.125, 112));
-  $('#table').style.setProperty('--cw', `${CW}px`);
+  readSafe();
+  PORTRAIT = W < H * 0.8;
+  table.classList.toggle('portrait', PORTRAIT);
+  if (PORTRAIT) {
+    CW = Math.max(46, Math.min(W * 0.17, H * 0.085, 80));
+    // Up to 7 cards a row, each showing most of its width: a big enough target for a thumb.
+    HAND_CW = Math.max(50, Math.min((W - 16 - SAFE.l - SAFE.r) / (1 + 6 * 0.66), H * 0.115, 92));
+  } else {
+    CW = Math.max(54, Math.min(W * 0.078, H * 0.125, 112));
+    HAND_CW = CW;
+  }
+  table.style.setProperty('--cw', `${CW}px`);
+  TOP = $('.fh-top').getBoundingClientRect().bottom - r.top;
+  table.style.setProperty('--top', `${TOP}px`);
+  const hh = HAND_CW * 1.452;
+  HAND_TOP = PORTRAIT ? H - SAFE.b - 8 - hh - hh * 0.56 - HAND_CW * 0.14 : H - SAFE.b - CW * 0.8 - hh / 2 - CW * 0.16;
+  table.style.setProperty('--hand-top', `${HAND_TOP}px`);
+  // Partner's name block sits under the top bar; the trick goes in the middle of what's left.
+  MID_Y = PORTRAIT ? (TOP + 100 + HAND_TOP - 54) / 2 : H * 0.47;
+  table.style.setProperty('--mid-y', `${MID_Y}px`);
+}
+
+/** Where each card of my hand goes: one fan, or two rows of up to 7 when the phone is upright. */
+function handSlots(n: number): Array<{ x: number; y: number; rot: number; z: number }> {
+  if (!PORTRAIT) {
+    const left = SAFE.l + 8;
+    const right = W - SAFE.r - 8;
+    // On touch, spread the fan wider (room permitting, clear of my name) so each card is a bigger target.
+    const spread = matchMedia('(any-pointer: coarse)').matches ? 0.74 : 0.52;
+    const span = Math.min((right - left) * 0.94 - (spread > 0.6 ? 2 * Math.min(170, W * 0.16) : 0), CW * (spread * Math.max(0, n - 1) + 1));
+    const step = n > 1 ? (span - CW) / (n - 1) : 0;
+    const y0 = H - SAFE.b - CW * 0.8;
+    return Array.from({ length: n }, (_, i) => {
+      const t = n > 1 ? i / (n - 1) - 0.5 : 0;
+      return { x: W / 2 - span / 2 + CW / 2 + i * step, y: y0 + t * t * CW * 0.4, rot: t * 16, z: 100 + i };
+    });
+  }
+  const hc = HAND_CW;
+  const hh = hc * 1.452;
+  const bottomY = H - SAFE.b - 8 - hh / 2;
+  const topY = bottomY - hh * 0.56;
+  const avail = W - 16 - SAFE.l - SAFE.r;
+  const rows = n > 7 ? [Math.ceil(n / 2), n - Math.ceil(n / 2)] : [n];
+  const out: Array<{ x: number; y: number; rot: number; z: number }> = [];
+  rows.forEach((count, r) => {
+    const y = rows.length === 2 && r === 0 ? topY : bottomY;
+    const step = count > 1 ? Math.min(hc * 0.9, (avail - hc) / (count - 1)) : 0;
+    const span = hc + step * (count - 1);
+    for (let i = 0; i < count; i++) {
+      const t = count > 1 ? i / (count - 1) - 0.5 : 0;
+      out.push({ x: W / 2 - span / 2 + hc / 2 + i * step, y: y + t * t * hc * 0.12, rot: t * 6, z: 100 + r * 20 + i });
+    }
+  });
+  return out;
 }
 addEventListener('resize', () => {
   measure();
@@ -260,19 +336,27 @@ function drop(key: string): void {
   els.delete(key);
 }
 
-/** Where a seat sits on screen (centre of its card area). */
+/** Where a seat sits on screen (centre of its card area; upright, the middle of its name block). */
 function seatPoint(p: number): [number, number] {
+  if (PORTRAIT) {
+    return [
+      [W / 2, H - SAFE.b - HAND_CW],
+      [W - SAFE.r - 50, MID_Y],
+      [W / 2, TOP + 50],
+      [SAFE.l + 50, MID_Y],
+    ][p] as [number, number];
+  }
   return [
-    [W / 2, H - CW * 0.95],
-    [W - CW * 0.75, H * 0.47],
-    [W / 2, CW * 1.05 + 44],
-    [CW * 0.75, H * 0.47],
+    [W / 2, H - SAFE.b - CW * 0.95],
+    [W - SAFE.r - CW * 0.75, H * 0.47],
+    [W / 2, TOP + CW * 0.62 * 0.73 + 10],
+    [SAFE.l + CW * 0.75, H * 0.47],
   ][p] as [number, number];
 }
 /** Where a seat's card lands in the middle. */
 function trickPoint(p: number): [number, number] {
   const cx = W / 2;
-  const cy = H * 0.47;
+  const cy = MID_Y;
   const d = CW * 0.62;
   return [
     [cx, cy + d * 0.95],
@@ -291,18 +375,18 @@ function layout(v: View, ev: GameEvent | null): void {
   // My hand: a fan along the bottom.
   const n = v.hand.length;
   if (v.me >= 0) {
-    const span = Math.min(W * 0.9, CW * (0.52 * Math.max(0, n - 1) + 1));
-    const step = n > 1 ? (span - CW) / (n - 1) : 0;
     const legal = new Set(v.legal);
     const myTurn = v.legal.length > 0;
+    const slots = handSlots(n);
+    const handScale = HAND_CW / CW;
     v.hand.forEach((c, i) => {
       const key = `h${c}`;
       live.add(key);
       const fresh = !els.has(key);
       const el = cardEl(key, c);
-      const t = n > 1 ? i / (n - 1) - 0.5 : 0;
-      const x = W / 2 - span / 2 + CW / 2 + i * step;
-      const y = H - CW * 0.78 + t * t * CW * 0.55 - (myTurn && legal.has(c) ? CW * 0.16 : 0);
+      const slot = slots[i]!;
+      const x = slot.x;
+      const y = slot.y - (myTurn && legal.has(c) ? HAND_CW * 0.14 : 0);
       if (fresh && ev?.k === 'deal') {
         const [dx, dy] = seatPoint(pos(ev.dealer));
         place(el, dx, dy, 0, 0.5, 100 + i, 0);
@@ -310,7 +394,7 @@ function layout(v: View, ev: GameEvent | null): void {
       }
       el.classList.toggle('playable', myTurn && legal.has(c));
       el.classList.toggle('dim', myTurn && !legal.has(c));
-      place(el, x, y, t * 16, 1, 100 + i, fresh && ev?.k === 'deal' ? 0.05 + i * 0.07 : 0);
+      place(el, x, y, slot.rot, handScale, slot.z, fresh && ev?.k === 'deal' ? 0.05 + i * 0.07 : 0);
     });
   }
   // Opponents' and partner's backs.
@@ -318,7 +402,7 @@ function layout(v: View, ev: GameEvent | null): void {
     const p = pos(s.seat);
     if (p === 0 && v.me >= 0) continue;
     const [sx, sy] = seatPoint(p);
-    const k = s.cards;
+    const k = PORTRAIT ? 0 : s.cards;
     const sc = 0.62;
     const spread = CW * sc * 0.22;
     for (let i = 0; i < 13; i++) {
@@ -376,6 +460,12 @@ function layout(v: View, ev: GameEvent | null): void {
   renderSeats(v);
   renderTop(v);
   renderBid(v);
+  // The top bar's height depends on the names in it, so re-fit once it's filled in.
+  const top = $('.fh-top').getBoundingClientRect().bottom - $('#table').getBoundingClientRect().top;
+  if (Math.abs(top - TOP) > 2) {
+    measure();
+    layout(v, null);
+  }
 }
 
 function renderSeats(v: View): void {
@@ -394,6 +484,13 @@ function renderSeats(v: View): void {
       el.innerHTML = html;
     }
     el.classList.toggle('active', turn);
+    if (PORTRAIT && p !== 0) {
+      const [x, y] = seatPoint(p);
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+    } else {
+      el.style.left = el.style.top = '';
+    }
   }
 }
 
@@ -406,7 +503,7 @@ function renderTop(v: View): void {
   const sc = $('#t-score');
   if (sc.dataset.html !== html) sc.innerHTML = sc.dataset.html = html;
   const bids = v.seats.filter((s) => s.bid !== null).reduce((a, s) => a + s.bid!, 0);
-  const info = `<span>HAND <b>${v.handNo}</b></span><span class="trump">TRUMP <b>♥</b></span><span>TO <b>${v.rules.target}</b></span>${v.phase === 'bidding' || v.phase === 'playing' ? `<span>BIDS <b>${bids}</b><small>/${v.needTotal}+</small></span>` : ''}`;
+  const info = `<span class="hand">HAND <b>${v.handNo}</b></span><span class="trump"><em>TRUMP </em><b>♥</b></span><span>TO <b>${v.rules.target}</b></span>${v.phase === 'bidding' || v.phase === 'playing' ? `<span>BIDS <b>${bids}</b><small>/${v.needTotal}+</small></span>` : ''}`;
   const ie = $('#t-info');
   if (ie.dataset.html !== info) ie.innerHTML = ie.dataset.html = info;
   $('#t-sound').textContent = audio.muted ? '🔇' : '🔊';
@@ -584,6 +681,8 @@ function sheetTable(v: View): string {
     .join('');
   return `<div class="fh-sheet"><table class="fh-tbl">${head}${rows || `<tr><td colspan="5">No hands yet.</td></tr>`}</table></div>`;
 }
+// Upright there's no room for a score-sheet button: the scores themselves open it.
+$('#t-score').addEventListener('click', () => PORTRAIT && $('#t-sheet').click());
 $('#t-sheet').addEventListener('click', () => {
   if (!view) return;
   const el = $('#sheet');

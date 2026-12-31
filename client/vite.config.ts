@@ -67,6 +67,7 @@ export default defineConfig({
         'last-card': fileURLToPath(new URL('./last-card/index.html', import.meta.url)),
         arba3meyeh: fileURLToPath(new URL('./arba3meyeh/index.html', import.meta.url)),
         'corner-pocket': fileURLToPath(new URL('./corner-pocket/index.html', import.meta.url)),
+        windfall: fileURLToPath(new URL('./windfall/index.html', import.meta.url)),
         'zero-hour': fileURLToPath(new URL('./zero-hour/index.html', import.meta.url)),
         jackaroo: fileURLToPath(new URL('./jackaroo/index.html', import.meta.url)),
         matchday: fileURLToPath(new URL('./matchday/index.html', import.meta.url)),

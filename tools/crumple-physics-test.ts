@@ -18,7 +18,7 @@ const statics = new Statics();
 statics.addBox(0, 1.5, -230, 20, 3, 2); // wall ahead
 statics.finalize();
 const world = new PhysicsWorld(hf, statics);
-const st = buildStructure(spec, procShape(spec.shape!));
+const st = buildStructure(spec, procShape(spec.shape));
 console.log(spec.name, 'nodes', st.nodes.length, 'beams', st.beams.length, 'hull tris', st.hull.length / 3);
 const v = new Vehicle(spec, st);
 v.place(0, 0.02, 0, 0);
@@ -27,7 +27,7 @@ const c = new Float64Array(6);
 const crush = () => {
   let zmin = 1e9, zmax = -1e9;
   for (let i = 0; i < v.n; i++) { if (v.hubFlag[i]) continue; const z = v.pos[i * 3 + 2]!; zmin = Math.min(zmin, z); zmax = Math.max(zmax, z); }
-  return (spec.shape!.zR - spec.shape!.zF - 0.08) - (zmax - zmin);
+  return (spec.shape.zR - spec.shape.zF - 0.08) - (zmax - zmin);
 };
 const log = (t: number, label = '') => {
   v.centre(c);
@@ -69,4 +69,10 @@ v.place(0, 0.02, -190, 0);
 run(1, 'reset');
 v.launch(100 / 3.6);
 run(2.5, 'crash100', 0.25);
+// 100 km/h into a wall: most of the energy goes into the front, the cabin stays, nothing explodes.
+const kJ = v.damage / 1000,
+  ke = (0.5 * spec.mass * (100 / 3.6) ** 2) / 1000;
+const sane = !v.broken() && crush() > 0.35 && crush() < 1.2 && kJ > ke * 0.35 && kJ < ke * 1.05 && v.frame.uy > 0.95;
+console.log(`${sane ? 'PASS' : 'FAIL'} 100 km/h wall: ${kJ.toFixed(0)} of ${ke.toFixed(0)} kJ absorbed, ${crush().toFixed(2)} m shorter`);
+if (!sane) process.exitCode = 1;
 console.log('steps/frame', world.lastSteps, 'ms', world.stepMs.toFixed(2));

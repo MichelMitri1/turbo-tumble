@@ -565,7 +565,9 @@ function layoutPlates(): void {
   const v = view;
   if (!v) return;
   const side = sideMode();
-  $('#plates').classList.toggle('row', !side);
+  const pl = phoneLand();
+  $('#plates').classList.toggle('row', !side && !pl);
+  $('#plates').classList.toggle('col', pl);
   if (!side) {
     // Row order follows the table: left, across, right.
     const els = [...document.querySelectorAll<HTMLElement>('.jk-plate')];
@@ -596,7 +598,12 @@ function layoutPlates(): void {
   }
 }
 function sideMode(): boolean {
-  return innerWidth >= 760 && innerWidth >= innerHeight * 1.12;
+  return !phoneLand() && innerWidth >= 760 && innerWidth >= innerHeight * 1.12;
+}
+/** Phone on its side: opponents + log on the left, the board full height in the middle, my hand on the right. */
+const phoneLandMq = matchMedia('(any-pointer: coarse) and (orientation: landscape) and (max-height: 600px)');
+function phoneLand(): boolean {
+  return phoneLandMq.matches;
 }
 
 function renderMe(v: View): void {
@@ -1418,12 +1425,25 @@ function reserve(): void {
     board.setReserve({ top: 40, bottom: 40, left: 0, right: 0 });
     return;
   }
+  document.body.classList.toggle('jk-pl', phoneLand());
+  if (phoneLand()) {
+    const pr = $('#plates').getBoundingClientRect();
+    const mr = $('#me').getBoundingClientRect();
+    board.setReserve({ top: 4, bottom: 4, left: Math.round(pr.right) + 4, right: Math.round(innerWidth - mr.left) + 4 });
+    $('#ticker').style.bottom = '';
+    $('#ticker').style.top = `${Math.round(pr.bottom) + 8}px`;
+    platesDirty = true;
+    return;
+  }
+  $('#ticker').style.top = '';
   const side = sideMode();
   const meTop = $('#me').getBoundingClientRect().top;
   const tickerLane = side ? 0 : 30;
-  const platesH = side ? 0 : ($('#plates').getBoundingClientRect().height || 70) + 6;
+  // Narrow screens: the board starts under the opponents' row, wherever the CSS put it.
+  const pr = $('#plates').getBoundingClientRect();
+  const top = side ? 54 : pr.height ? pr.bottom + 6 : 130;
   const sides = side ? Math.min(240, innerWidth * 0.18) : 0;
-  board.setReserve({ top: 54 + platesH, bottom: innerHeight - meTop + tickerLane + 4, left: sides, right: sides });
+  board.setReserve({ top, bottom: innerHeight - meTop + tickerLane + 4, left: sides, right: sides });
   // The log gets its own lane: above my bar (left column on wide screens, a full-width strip on narrow ones).
   $('#ticker').style.bottom = `${innerHeight - meTop + 4}px`;
   platesDirty = true;
@@ -1435,6 +1455,7 @@ addEventListener('resize', () => {
   for (const f of floats) placeFloat(f);
 });
 new ResizeObserver(() => reserve()).observe($('#me'));
+new ResizeObserver(() => { if (phoneLand()) reserve(); }).observe($('#plates'));
 
 // ============================================================================ modals + series
 

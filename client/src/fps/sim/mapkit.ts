@@ -94,6 +94,22 @@ export const CONTAINER_S: [number, number, number] = [2.7, 1.22, 1.15];
 export const CONTAINER_H = 2.64;
 export const CONTAINER_COLORS = ['#8a2a22', '#2a4f7a', '#3d6b35', '#a8742a', '#5c5f63', '#6b3a72'];
 
+/** Frame around openings and the plinth along the foot of a wall, by what the wall is made of: [frame material, tint, plinth material, tint]. */
+const TRIM: Partial<Record<Material, [Material, string, Material, string]>> = {
+  plaster: ['paint', '#857b6b', 'concrete', '#a49b8c'],
+  paint: ['paint', '#d6d1c4', 'concrete', '#9a958a'],
+  wallpaper: ['paint', '#e2dccd', 'paint', '#d8d2c2'],
+  brick: ['concrete', '#c0b8aa', 'concrete', '#a39b8e'],
+  concrete: ['paint', '#666a6c', 'concrete', '#8f8a80'],
+  corrugated: ['paint', '#6b7074', 'concrete', '#a09a8e'],
+  metal: ['metal', '#454b50', 'concrete', '#a09a8e'],
+  wood: ['paint', '#8d8474', 'concrete', '#a09888'],
+  plywood: ['paint', '#8f7c5e', 'paint', '#7a6a52'],
+  darkwood: ['paint', '#b9b1a0', 'concrete', '#a09888'],
+  marble: ['metal', '#6d6a62', 'marble', '#a8a090'],
+  tile: ['metal', '#7a7e80', 'tile', '#a8a49a'],
+};
+
 type Style = { tint?: string; roof?: boolean; thin?: boolean };
 type Side = 'n' | 's' | 'w' | 'e';
 
@@ -124,9 +140,36 @@ export class Builder {
     return this;
   }
 
+  /**
+   * Finish a wall: a frame with a sill round every opening and a plinth along its foot (drawn only: frames stand a few
+   * centimetres proud of the wall, so nothing the player or a bullet touches changes).
+   */
+  private trim(alongX: boolean, a0: number, a1: number, c: number, h: number, t: number, mat: Material, ops: Op[], y: number): void {
+    const T = TRIM[mat];
+    if (!T || t < 0.1 || h < 1.8) return;
+    const put = (s0: number, y0: number, d: number, s1: number, y1: number, m: Material, tint: string) => (alongX ? this.deco(s0, y0, c - t / 2 - d, s1, y1, c + t / 2 + d, m, tint) : this.deco(c - t / 2 - d, y0, s0, c + t / 2 + d, y1, s1, m, tint));
+    const f = 0.075;
+    let foot = a0;
+    for (const [s0, s1, b, top] of ops) {
+      const door = b <= 0.02;
+      const y0 = y + b;
+      const y1 = Math.min(y + top, y + h);
+      if (y1 < y + h - 0.02) put(s0 - f, y1 - 0.03, 0.03, s1 + f, Math.min(y + h, y1 + f), T[0], T[1]);
+      put(s0 - f, y0, 0.026, s0 + 0.03, y1, T[0], T[1]);
+      put(s1 - 0.03, y0, 0.026, s1 + f, y1, T[0], T[1]);
+      if (!door) put(s0 - f - 0.04, y0 - 0.07, 0.075, s1 + f + 0.04, y0 + 0.012, T[2], T[3]);
+      else {
+        if (s0 - f > foot) put(foot, y, 0.016, s0 - f, y + 0.17, T[2], T[3]);
+        foot = s1 + f;
+      }
+    }
+    if (a1 > foot) put(foot, y, 0.016, a1, y + 0.17, T[2], T[3]);
+  }
+
   /** Wall along x (from x0 to x1) centred on z, with openings [a0, a1, y0, y1] in x. */
   wallX(x0: number, x1: number, z: number, h: number, t: number, mat: Material, openings: Op[] = [], y = 0): this {
     const ops = [...openings].sort((a, b) => a[0] - b[0]);
+    this.trim(true, x0, x1, z, h, t, mat, ops, y);
     let cur = x0;
     for (const [a0, a1, oy0, oy1] of ops) {
       if (a0 > cur) this.box(cur, y, z - t / 2, a0, y + h, z + t / 2, mat);
@@ -141,6 +184,7 @@ export class Builder {
   /** Wall along z (from z0 to z1) centred on x, with openings in z. */
   wallZ(z0: number, z1: number, x: number, h: number, t: number, mat: Material, openings: Op[] = [], y = 0): this {
     const ops = [...openings].sort((a, b) => a[0] - b[0]);
+    this.trim(false, z0, z1, x, h, t, mat, ops, y);
     let cur = z0;
     for (const [a0, a1, oy0, oy1] of ops) {
       if (a0 > cur) this.box(x - t / 2, y, cur, x + t / 2, y + h, a0, mat);
@@ -359,9 +403,9 @@ export class Builder {
     return this;
   }
 
-  /** A (wrecked) car model. */
-  car(x: number, z: number, rot: number, tint: string): this {
-    return this.prop('prop-debris-brokencar', x, z, rot, 1, { tint });
+  /** A parked car: a sedan or a hatchback unless you say which. */
+  car(x: number, z: number, rot: number, tint: string, kind: 'sedan' | 'hatch' | 'pickup' | 'van' = Math.abs(Math.round(x * 7 + z * 3)) % 5 < 3 ? 'sedan' : 'hatch'): this {
+    return this.prop(`prop-car-${kind}`, x, z, rot, 1, { tint });
   }
 
   container(x: number, z: number, rot: number, long: boolean, tint: string, y = 0): this {

@@ -6,8 +6,8 @@
  */
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { GROUP, groups } from '../bloodwork/ragdoll';
-import type { World } from '../bloodwork/world';
+import { GROUP, groups } from './body/ragdoll';
+import type { World } from './body/world';
 
 /** Giant scale: 1 m of the player's body = S m of the world. */
 export const S = 10;

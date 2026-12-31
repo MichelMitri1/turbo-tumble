@@ -376,21 +376,85 @@ function rubble(name: string): THREE.Group {
 
 // ---------------------------------------------------------------- trees
 
-/** Lumpy foliage: an icosphere pushed in and out. */
-function blob(r: number, R: () => number): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(r, 1);
+/** A spray of leaves (or a pine bough lying along +u) on a clear background. */
+let foliage: Record<'leaf' | 'needle', THREE.MeshStandardMaterial> | null = null;
+function foliageMaterial(kind: 'leaf' | 'needle'): THREE.MeshStandardMaterial {
+  const make = (k: 'leaf' | 'needle') => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d')!;
+    const R = rng(k === 'leaf' ? 5 : 9);
+    if (k === 'leaf') {
+      g.strokeStyle = '#4a3c2a';
+      g.lineWidth = 3;
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2 + R();
+        g.beginPath();
+        g.moveTo(128, 128);
+        g.lineTo(128 + Math.cos(a) * 88, 128 + Math.sin(a) * 88);
+        g.stroke();
+      }
+      for (let i = 0; i < 230; i++) {
+        const a = R() * Math.PI * 2;
+        const d = Math.sqrt(R()) * 108;
+        const l = 26 + R() * 24;
+        g.save();
+        g.translate(128 + Math.cos(a) * d, 128 + Math.sin(a) * d);
+        g.rotate(R() * Math.PI * 2);
+        g.fillStyle = `hsl(${72 + R() * 26}, ${20 + R() * 13}%, ${l * 0.66}%)`;
+        g.beginPath();
+        g.ellipse(0, 0, 12 + R() * 5, 5 + R() * 2.5, 0, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      }
+    } else {
+      // Bough along +x from the left edge, twigs swept forward, needles on every twig.
+      g.strokeStyle = '#4a3a28';
+      g.lineWidth = 5;
+      g.beginPath();
+      g.moveTo(0, 128);
+      g.lineTo(240, 128);
+      g.stroke();
+      for (let i = 0; i < 26; i++) {
+        const x = 8 + i * 9;
+        const len = Math.max(14, (1 - Math.abs(x / 256 - 0.35) * 1.3) * 100);
+        for (const s of [-1, 1])
+          for (let j = 0; j < len; j += 3) {
+            const nx = x + j * 0.55;
+            const ny = 128 + s * j;
+            g.strokeStyle = `hsl(${92 + R() * 30}, ${15 + R() * 10}%, ${14 + R() * 13}%)`;
+            g.lineWidth = 4;
+            g.beginPath();
+            g.moveTo(nx, ny);
+            g.lineTo(nx + 9 + R() * 8, ny + s * (R() * 12 - 2));
+            g.stroke();
+          }
+      }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    const m = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.85 });
+    m.name = k;
+    return m;
+  };
+  foliage ??= { leaf: make('leaf'), needle: make('needle') };
+  return foliage[kind];
+}
+/** A foliage card: a quad centred at (x, y, z), lit as part of a round crown (normal pointing out from `core`). */
+function card(w: number, h: number, q: THREE.Quaternion, x: number, y: number, z: number, core: THREE.Vector3): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(w, h);
+  g.applyQuaternion(q);
+  g.translate(x, y, z);
   const p = g.getAttribute('position') as THREE.BufferAttribute;
-  // Displace shared positions consistently (non-indexed: same corner, same push).
-  const push = new Map<string, number>();
+  const n = g.getAttribute('normal') as THREE.BufferAttribute;
+  const v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
-    const key = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
-    let k = push.get(key);
-    if (k === undefined) push.set(key, (k = 0.78 + R() * 0.4));
-    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.85, p.getZ(i) * k);
+    v.fromBufferAttribute(p, i).sub(core).normalize();
+    v.y += 0.35;
+    v.normalize();
+    n.setXYZ(i, v.x, v.y, v.z);
   }
-  g.computeVertexNormals();
-  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * r * 2.4, uv.getY(i) * r * 1.6);
   return g;
 }
 
@@ -401,7 +465,10 @@ function tree(name: string, kind: 'oak' | 'pine' | 'wide', seed: number): THREE.
   const cz = 0;
   const span = Math.min(x1 - x0, z1 - z0) / 2;
   const bark = mat('bark', '#c8b8a8');
-  const leaves = mat('hedge', '#a8d878', { normal: 1.6 });
+  const leaves = foliageMaterial(kind === 'pine' ? 'needle' : 'leaf');
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const core = new THREE.Vector3();
   const trunk: THREE.BufferGeometry[] = [];
   const crown: THREE.BufferGeometry[] = [];
   const cyl = (r0: number, r1: number, h: number, x: number, y: number, z: number, rx = 0, rz = 0) => {
@@ -416,23 +483,23 @@ function tree(name: string, kind: 'oak' | 'pine' | 'wide', seed: number): THREE.
   };
   if (kind === 'pine') {
     cyl(0.2, 0.06, y1 * 0.92, cx, 0, cz);
-    const tiers = 6;
+    // Whorls of drooping boughs, shorter towards the tip.
+    const tiers = 16;
     for (let i = 0; i < tiers; i++) {
-      const f = i / tiers;
-      const r = span * (1 - f * 0.78) * (0.95 + R() * 0.1);
-      const h = (y1 * 0.78) / tiers + 0.7;
-      const g = new THREE.ConeGeometry(r, h * 1.4, 9, 2, true);
-      const p = g.getAttribute('position') as THREE.BufferAttribute;
-      for (let k = 0; k < p.count; k++) {
-        const j = 0.86 + R() * 0.28;
-        p.setXYZ(k, p.getX(k) * j, p.getY(k), p.getZ(k) * j);
+      const f = i / (tiers - 1);
+      const r = span * (1.05 - f * 0.86) * (0.9 + R() * 0.2);
+      const y = y1 * (0.16 + f * 0.8);
+      const n = Math.round(9 - f * 4);
+      core.set(cx, y - r * 0.6, cz);
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + i * 0.7 + R() * 0.3;
+        const droop = 0.42 - f * 0.5 + R() * 0.15;
+        for (const roll of [-0.5, 0.5]) {
+          e.set(-Math.PI / 2 + roll, 0, 0, 'XYZ');
+          q.setFromEuler(new THREE.Euler(0, -a, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -droop))).multiply(new THREE.Quaternion().setFromEuler(e));
+          crown.push(card(r, r * 0.95, q, cx + Math.cos(a) * r * 0.5, y - Math.sin(droop) * r * 0.5, cz + Math.sin(a) * r * 0.5, core));
+        }
       }
-      g.computeVertexNormals();
-      const uv = g.getAttribute('uv') as THREE.BufferAttribute;
-      for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * r * 3, uv.getY(k) * h);
-      g.rotateY(R() * Math.PI);
-      g.translate(cx, y1 * 0.2 + f * y1 * 0.7 + h * 0.5, cz);
-      crown.push(g);
     }
   } else {
     const th = y1 * (kind === 'wide' ? 0.42 : 0.5);
@@ -445,14 +512,24 @@ function tree(name: string, kind: 'oak' | 'pine' | 'wide', seed: number): THREE.
     const n = kind === 'wide' ? 8 : 6;
     const cy = th + (y1 - th) * 0.45;
     const ry = (y1 - th) * 0.5;
-    crown.push(blob(span * 0.62, R));
-    crown[0]!.translate(cx, cy, cz);
+    // Leaf sprays through a handful of overlapping clumps.
+    const clump = (x: number, y: number, z: number, r: number, m: number) => {
+      core.set(cx, cy - ry * 0.4, cz);
+      for (let k = 0; k < m; k++) {
+        const u = R() * 2 - 1;
+        const a = R() * Math.PI * 2;
+        const d = r * (0.45 + 0.5 * Math.sqrt(R()));
+        const c = Math.sqrt(1 - u * u);
+        q.setFromEuler(e.set(R() * Math.PI, R() * Math.PI, R() * Math.PI));
+        const w = r * (0.85 + R() * 0.4);
+        crown.push(card(w, w, q, x + Math.cos(a) * c * d, y + u * d * 0.8, z + Math.sin(a) * c * d, core));
+      }
+    };
+    clump(cx, cy, cz, span * 0.7, 30);
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + R() * 0.5;
       const d = span * (0.45 + R() * 0.3);
-      const g = blob(span * (0.38 + R() * 0.2), R);
-      g.translate(cx + Math.cos(a) * d, cy + (R() - 0.35) * ry, cz + Math.sin(a) * d);
-      crown.push(g);
+      clump(cx + Math.cos(a) * d, cy + (R() - 0.35) * ry, cz + Math.sin(a) * d, span * (0.42 + R() * 0.2), 17);
     }
   }
   return group([

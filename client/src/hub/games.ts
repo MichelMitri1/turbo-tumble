@@ -81,6 +81,14 @@ export const GAMES: GameEntry[] = [
     art: { image: '/assets/hub/zero-hour.webp', emoji: '🎯', from: '#3a4a2a', to: '#c4f24a' },
   },
   {
+    id: 'windfall',
+    title: 'Windfall',
+    tagline: 'A hundred people jump off a flying ferry and one is left standing. Glide in by kite, loot the rooftops of Highrow, throw up walls and ramps under fire, and stay ahead of the Squall. Bots fill every empty seat.',
+    href: '/windfall/',
+    tags: ['Battle royale', '100 players', 'Building', 'vs Bots', 'Online · LAN'],
+    art: { image: '/assets/hub/windfall.webp', emoji: '🪁', from: '#1d3b40', to: '#e0793a' },
+  },
+  {
     id: 'live-fire',
     title: 'Live Fire',
     tagline: 'AR shooter for a real room: your phone is the gun. Point the camera at a friend and fire. It knows who you hit by their clothes. Frags you have to physically run from, UAV pings, airstrikes, AR bots, killcams on the big screen.',
@@ -155,9 +163,9 @@ export const GAMES: GameEntry[] = [
   {
     id: 'crumple-zone',
     title: 'Crumple Zone',
-    tagline: 'Soft-body driving sandbox: every car is a node-and-beam structure at 2000 Hz. Real crumple zones, torn-off wheels, a banked oval, a mountain interstate with traffic, a desert.',
+    tagline: 'Contact racing and crash sandbox with 53 cars that really bend. Race three circuits alone, split-screen or online with up to eight, or wreck things in free drive.',
     href: '/crumple-zone/',
-    tags: ['Driving sim', 'Soft-body', 'AI traffic', '3 maps'],
+    tags: ['Racing', 'Soft-body crashes', 'Split-screen', 'Online · LAN', '1–8 players'],
     art: { image: '/assets/hub/crumple-zone.webp', emoji: '💥', from: '#ff7a1a', to: '#1b1f26' },
   },
   {
@@ -171,10 +179,10 @@ export const GAMES: GameEntry[] = [
   {
     id: 'bloodwork',
     title: 'Bloodwork',
-    tagline: 'Gory ragdoll injury sandbox: a test subject with bones, organs, arteries and nerves. Shoot, stab, drop and blow him up, then watch him bleed out on the monitor. Zombie waves too.',
+    tagline: 'Physics sandbox in a closed-down waterworks: eight people who keep their balance, stumble, brace, fall and get back up under their own weight. Push, trip and shoot in slow motion, or hold out through a night shift.',
     href: '/bloodwork/',
-    tags: ['Sandbox', 'Ragdoll', 'Gore', 'Zombies'],
-    art: { image: '/assets/hub/bloodwork.webp', emoji: '🩸', from: '#c42020', to: '#0b0c0e' },
+    tags: ['Sandbox', 'Physics', 'Characters', 'Survival'],
+    art: { image: '/assets/hub/bloodwork.webp', emoji: '🩸', from: '#7c2a24', to: '#1d2a24' },
   },
   {
     id: 'hillbreaker',

@@ -1,0 +1,9 @@
+/** Every screen, driven with the real mouse and keyboard. */
+export default async ({ page, shot, ev, waitFor, sleep }) => {
+  await waitFor(() => window.__bw?.phase === 'menu', 60000); const click = async (t) => { const ok = await ev((t) => { const b = [...document.querySelectorAll('.bw button')].find((x) => x.offsetParent && x.textContent.trim().startsWith(t)); if (!b) return null; const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, t); if (!ok) { console.log('NO BUTTON', t); return; } await page.mouse.click(...ok); await sleep(250); };
+  await click('Settings'); await shot('settings'); await click('Reduced'); console.log('blood', await ev(() => window.__bw.settings.blood)); await click('Standard'); await click('Done'); await click('Controls'); await shot('keys'); await click('Done');
+  await click('Open the gates'); await sleep(2500); console.log('lock', await ev(() => !!document.pointerLockElement), await ev(() => window.__bw.phase)); await page.keyboard.press('KeyQ'); await sleep(300); await shot('pick'); await click('Helen'); await sleep(200);
+  for (const [k, n] of [['Digit2', 'pistol'], ['Digit4', 'shotgun'], ['Digit6', 'long'], ['Digit7', 'knife'], ['Digit8', 'grenade']]) { await page.keyboard.press(k); await sleep(650); await shot(n); if (n === 'long') { await page.mouse.down({ button: 'right' }); await sleep(700); await shot('scope'); await page.mouse.up({ button: 'right' }); await sleep(300); } }
+  await ev(() => { document.exitPointerLock(); }); await sleep(400); console.log('phase after losing the pointer', await ev(() => window.__bw.phase)); if (await ev(() => window.__bw.phase) === 'play') await page.keyboard.press('Escape'); await sleep(300); await shot('pause');
+  await click('Leave'); await sleep(1500); console.log('phase', await ev(() => window.__bw.phase));
+};

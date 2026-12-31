@@ -208,12 +208,13 @@ export class BotBrain {
     if (moveGoal) {
       b.repath -= dt;
       b.pathCd -= dt;
-      const goalNode = b.pathCd <= 0 || b.repath <= 0 ? this.nav.nearest(moveGoal.x, moveGoal.y, moveGoal.z) : b.pathGoal;
+      const goalNode = b.pathCd <= 0 || b.repath <= 0 ? this.nav.nearest(moveGoal.x, moveGoal.y, moveGoal.z, Infinity, this.nav.mainArea()) : b.pathGoal;
       if (b.repath <= 0 || (b.pathCd <= 0 && (goalNode !== b.pathGoal || !b.path.length))) {
         b.repath = 1.2 + Math.random();
         b.pathCd = 0.3;
         b.pathGoal = goalNode;
-        b.path = this.nav.path(this.nav.nearest(s.m.x, s.m.y, s.m.z), goalNode);
+        // Both ends on the playable area: a goal beside a wall (or a start on a crate) used to give no path at all.
+        b.path = this.nav.path(this.nav.nearest(s.m.x, s.m.y, s.m.z, Infinity, this.nav.mainArea()), goalNode);
       }
       // Drop reached waypoints, look ahead for smoothing.
       while (b.path.length > 1) {

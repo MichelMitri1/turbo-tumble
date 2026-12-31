@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { FIXED_DT, TICK_RATE } from '@shared/constants/simulation';
 import type { ItemEntity } from '@shared/items/ItemEntities';
 import { packInput, unpackInput } from '@shared/net/InputCodec';
-import { Msg, type EventsMessage, type RaceEndMessage, type RaceStartMessage } from '@shared/net/Protocol';
+import { Msg, RACE_TICK_SPAN, type EventsMessage, type RaceEndMessage, type RaceStartMessage } from '@shared/net/Protocol';
 import { decodeSnapshot, type RaceSnapshot } from '@shared/net/Snapshot';
 import { PROGRESS_PUBLIC, SLOT_PUBLIC, createBlankEntity } from '@shared/net/StateCodec';
 import { MoverField, type MoverContact } from '@shared/race/Movers';
@@ -65,7 +65,7 @@ export class NetRaceSync {
   readonly seats: number[];
   private readonly seatSet: Set<number>;
   private readonly contact: MoverContact = { hit: null, nx: 0, nz: 0, depth: 0, launch: 0 };
-  private seq = 0;
+  private seq: number;
   private history: InputFrame[] = [];
   private snaps: RaceSnapshot[] = [];
   private latestAt = 0;
@@ -96,6 +96,7 @@ export class NetRaceSync {
     private readonly race: RaceSimulation,
     private readonly karts: KartEntity[],
   ) {
+    this.seq = start.raceId * RACE_TICK_SPAN;
     this.seats = start.owners.flatMap((owner, i) => (owner === net.sessionId ? [i] : []));
     this.seatSet = new Set(this.seats);
     this.wasPredicted = race.racers.map(() => false);
@@ -180,6 +181,8 @@ export class NetRaceSync {
   private onSnapshot(bytes: Uint8Array): void {
     const race = this.race;
     const snap = decodeSnapshot(bytes, race.pickups.boxes.length, race.pickups.coins.length);
+    // Left over from the race before a restart.
+    if (Math.floor(snap.tick / RACE_TICK_SPAN) !== this.start.raceId) return;
     const prev = this.latest;
     if (prev && snap.tick <= prev.tick) return;
     const now = performance.now();

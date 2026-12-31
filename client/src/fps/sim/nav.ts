@@ -89,17 +89,18 @@ export class NavGrid {
   }
 
   /** Nearest node to a position (same floor preferred). */
-  nearest(x: number, y: number, z: number, maxDy = Infinity): number {
+  /** The walkable node closest to a point; with `comp`, only nodes of that connected area (searched further out). */
+  nearest(x: number, y: number, z: number, maxDy = Infinity, comp = -1): number {
     const i = Math.floor((x - this.ox) / CELL);
     const j = Math.floor((z - this.oz) / CELL);
     let best = -1;
     let bd = Infinity;
-    for (let r = 0; r < 4 && best < 0; r++)
+    for (let r = 0; r < (comp < 0 ? 4 : 12) && best < 0; r++)
       for (let di = -r; di <= r; di++)
         for (let dj = -r; dj <= r; dj++) {
           for (const n of this.cells.get((i + di) * 10000 + (j + dj)) ?? []) {
             const nd = this.nodes[n]!;
-            if (Math.abs(nd.y - y) > maxDy) continue;
+            if (Math.abs(nd.y - y) > maxDy || (comp >= 0 && this.component(n) !== comp)) continue;
             const d = (nd.x - x) ** 2 + (nd.z - z) ** 2 + (nd.y - y) ** 2 * 4;
             if (d < bd) {
               bd = d;
@@ -108,6 +109,15 @@ export class NavGrid {
           }
         }
     return best;
+  }
+
+  /** The biggest connected area: the playable map (the rest is crate tops, ledges and sealed pockets). */
+  private main = -1;
+  mainArea(): number {
+    if (this.main >= 0 || !this.nodes.length) return this.main;
+    const size = new Map<number, number>();
+    for (let i = 0; i < this.nodes.length; i++) size.set(this.component(i), (size.get(this.component(i)) ?? 0) + 1);
+    return (this.main = [...size].reduce((a, b) => (b[1] > a[1] ? b : a))[0]);
   }
 
   /** Connected-component id per node (so unreachable goals are rejected instantly). */
@@ -135,73 +145,86 @@ export class NavGrid {
   }
 
   /** A* path (node ids), or [] if unreachable. Binary heap open list. */
-  path(from: number, to: number, maxIter = 4000): number[] {
+  path(from: number, to: number): number[] {
     if (from < 0 || to < 0 || this.component(from) !== this.component(to)) return [];
     if (from === to) return [to];
     const N = this.nodes;
-    const g = new Map<number, number>([[from, 0]]);
-    const came = new Map<number, number>();
-    const heap: Array<[number, number]> = [[0, from]];
-    const push = (e: [number, number]) => {
-      heap.push(e);
-      let i = heap.length - 1;
-      while (i > 0) {
-        const p = (i - 1) >> 1;
-        if (heap[p]![0] <= heap[i]![0]) break;
-        [heap[p], heap[i]] = [heap[i]!, heap[p]!];
-        i = p;
-      }
-    };
-    const pop = (): [number, number] => {
-      const top = heap[0]!;
-      const last = heap.pop()!;
-      if (heap.length) {
-        heap[0] = last;
-        let i = 0;
-        for (;;) {
-          const l = i * 2 + 1;
-          const r = l + 1;
-          let m = i;
-          if (l < heap.length && heap[l]![0] < heap[m]![0]) m = l;
-          if (r < heap.length && heap[r]![0] < heap[m]![0]) m = r;
-          if (m === i) break;
-          [heap[m], heap[i]] = [heap[i]!, heap[m]!];
-          i = m;
-        }
-      }
-      return top;
-    };
+    // Scratch arrays are reused between searches; `stamp` marks what this one has touched (2n = open, 2n + 1 = closed).
+    let S = this.scratch;
+    if (!S || S.g.length !== N.length) S = this.scratch = { g: new Float32Array(N.length), came: new Int32Array(N.length), stamp: new Int32Array(N.length), n: 0 };
+    const { g, came, stamp } = S;
+    const open = ++S.n * 2;
+    const closed = open + 1;
     const T = N[to]!;
     const h = (a: number) => {
       const n = N[a]!;
       return Math.hypot(n.x - T.x, n.z - T.z) + Math.abs(n.y - T.y) * 2;
     };
-    const closed = new Set<number>();
-    for (let it = 0; it < maxIter && heap.length; it++) {
-      const [, cur] = pop();
+    const keys: number[] = [0];
+    const ids: number[] = [from];
+    const push = (k: number, id: number) => {
+      let i = keys.length;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (keys[p]! <= k) break;
+        keys[i] = keys[p]!;
+        ids[i] = ids[p]!;
+        i = p;
+      }
+      keys[i] = k;
+      ids[i] = id;
+    };
+    const pop = (): number => {
+      const top = ids[0]!;
+      const k = keys.pop()!;
+      const id = ids.pop()!;
+      const len = keys.length;
+      if (len) {
+        let i = 0;
+        for (;;) {
+          let c = i * 2 + 1;
+          if (c >= len) break;
+          if (c + 1 < len && keys[c + 1]! < keys[c]!) c++;
+          if (keys[c]! >= k) break;
+          keys[i] = keys[c]!;
+          ids[i] = ids[c]!;
+          i = c;
+        }
+        keys[i] = k;
+        ids[i] = id;
+      }
+      return top;
+    };
+    g[from] = 0;
+    came[from] = -1;
+    stamp[from] = open;
+    while (keys.length) {
+      const cur = pop();
       if (cur === to) {
-        const out = [cur];
-        let c = cur;
-        while (came.has(c)) out.push((c = came.get(c)!));
+        const out: number[] = [];
+        for (let c = cur; c >= 0; c = came[c]!) out.push(c);
         return out.reverse();
       }
-      if (closed.has(cur)) continue;
-      closed.add(cur);
-      const gc = g.get(cur)!;
+      if (stamp[cur] === closed) continue;
+      stamp[cur] = closed;
+      const gc = g[cur]!;
       const nc = N[cur]!;
       for (const nb of nc.links) {
-        if (closed.has(nb)) continue;
+        const st = stamp[nb]!;
+        if (st === closed) continue;
         const nn = N[nb]!;
         const ng = gc + (nn.x !== nc.x && nn.z !== nc.z ? 1.414 : 1) + Math.abs(nn.y - nc.y);
-        if (ng < (g.get(nb) ?? Infinity)) {
-          g.set(nb, ng);
-          came.set(nb, cur);
-          push([ng + h(nb), nb]);
+        if (st !== open || ng < g[nb]!) {
+          g[nb] = ng;
+          came[nb] = cur;
+          stamp[nb] = open;
+          push(ng + h(nb), nb);
         }
       }
     }
     return [];
   }
+  private scratch: { g: Float32Array; came: Int32Array; stamp: Int32Array; n: number } | null = null;
 
   /** A random walkable node. */
   random(rand: () => number): number {

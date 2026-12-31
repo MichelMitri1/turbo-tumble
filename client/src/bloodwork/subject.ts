@@ -16,7 +16,7 @@ import { BloodSkin, Brush } from './skin';
 import { Emotions, type Feeling } from './emotion';
 import { Stepper } from './balance';
 import { quatExp, quatLog, springScalar, springVec } from './spring';
-import type { VoiceKind } from './audio';
+import type { VoiceKind } from '../giant/body/audio';
 import { POSTURES, PoseBuilder, ease, type Posture } from './motion';
 import { RELAXED } from './hands';
 

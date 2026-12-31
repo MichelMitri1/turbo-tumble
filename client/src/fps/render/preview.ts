@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { WEAPON, type Attachments } from '../sim/weapons';
 import { MAP } from '../sim/maps';
-import { cloneModel, loaded } from './assets';
-import { assembleGun, makeLaser, makeOptic } from './gunmodel';
+import { loaded } from './assets';
+import { assembleGun, makeItem, makeLaser, makeOptic } from './gunmodel';
 import { buildMap } from './world3d';
 import { camoTime } from './camo';
 
@@ -224,26 +224,17 @@ export type ItemThumb = Attachments['optic'] | 'suppressor' | 'grip' | 'laser' |
 
 /** An attachment / equipment model framed for its thumbnail. */
 function itemModel(kind: ItemThumb): { obj: THREE.Object3D; opts: { yaw: number; pitch: number; pad: number } } | null {
-  if (!loaded('acc-grip')) return null;
+  if (!loaded('att-vgrip')) return null;
   let o: THREE.Object3D;
-  const s = 0.17;
   // The rear sight of a rifle: show the receiver of the M13 close up.
   if (kind === 'iron') return { obj: assembleGun(WEAPON.m13!, NO_ATT, 'none').gun, opts: { yaw: 0.35, pitch: 0.35, pad: 0.55 } };
   if (kind === 'reddot' || kind === 'holo' || kind === 'acog') o = makeOptic(kind);
-  else if (kind === 'suppressor') {
-    o = cloneModel('acc-silencer-1');
-    o.scale.setScalar(s);
-    o.rotation.y = Math.PI / 2;
-  } else if (kind === 'grip') {
-    o = cloneModel('acc-grip');
-    o.scale.setScalar(s);
-    o.rotation.y = Math.PI / 2;
-  } else if (kind === 'laser') o = makeLaser();
-  else if (kind === 'grenade') o = cloneModel('item-grenade');
-  else if (kind === 'knife') {
-    o = cloneModel('item-knife-1');
-    o.rotation.x = -Math.PI / 2;
-  } else if (kind === 'extended' || kind === 'standard') o = magazine(kind === 'extended');
+  else if (kind === 'suppressor') o = makeItem('suppressor');
+  else if (kind === 'grip') o = makeItem('vgrip');
+  else if (kind === 'laser') o = makeLaser();
+  else if (kind === 'grenade') o = makeItem('frag');
+  else if (kind === 'knife') o = makeItem('knife');
+  else if (kind === 'extended' || kind === 'standard') o = magazine(kind === 'extended');
   else o = new THREE.Group();
   const wrap = new THREE.Group();
   wrap.add(o);

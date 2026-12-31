@@ -9,8 +9,8 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { GROUP, groups } from '../bloodwork/ragdoll';
-import type { Subject } from '../bloodwork/subject';
+import { GROUP, groups } from './body/ragdoll';
+import type { Subject } from './body/subject';
 import { S } from './terrain';
 
 export interface Held {

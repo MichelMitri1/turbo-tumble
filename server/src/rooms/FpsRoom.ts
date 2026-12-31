@@ -230,7 +230,9 @@ export class FpsRoom extends Room {
     if (c.mode === 'zombies') for (const s of setups) s.team = 0; // everyone together, no bots
     else if (c.mode === 'ffa') for (let i = setups.length; i < Math.max(2, c.bots * 2); i++) addBot(0);
     else for (const t of [0, 1] as const) for (let i = setups.filter((s) => s.team === t).length; i < c.bots; i++) addBot(t);
-    this.game = new Game(c.map, { mode: c.mode }, setups);
+    // ZH_TIME_LIMIT (seconds): short matches for tools/zh-online.mjs.
+    const short = Number(process.env.ZH_TIME_LIMIT) || 0;
+    this.game = new Game(c.map, { mode: c.mode, ...(short ? { timeLimit: short } : {}) }, setups);
     for (const s of this.game.soldiers) s.remote = !s.bot;
     this.brains = new BotBrain(this.game, c.skill);
     this.ids = this.game.soldiers.map((s) => s.id);

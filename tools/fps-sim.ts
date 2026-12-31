@@ -1,7 +1,7 @@
 /**
  * Headless Zero Hour bot matches: every map × mode, checks the sim doesn't stall,
  * bots move / fight / score, nobody falls out of the map, and the tick cost.
- *   npx tsx tools/fps-sim.ts [seconds=120] [--skill=regular] [--size=6]
+ *   npx tsx tools/fps-sim.ts [seconds=120] [--skill=regular] [--size=6] [--maps=a,b]
  */
 import { Game, type Mode, type SoldierSetup } from '../client/src/fps/sim/game';
 import { BotBrain, type BotSkill } from '../client/src/fps/sim/bots';
@@ -12,7 +12,9 @@ const args = process.argv.slice(2);
 const secs = Number(args.find((a) => !a.startsWith('--')) ?? 120);
 const skill = (args.find((a) => a.startsWith('--skill='))?.split('=')[1] ?? 'regular') as BotSkill;
 const size = Number(args.find((a) => a.startsWith('--size='))?.split('=')[1] ?? 6);
+const only = args.find((a) => a.startsWith('--maps='))?.split('=')[1]?.split(',');
 for (const map of MAPS) {
+  if (only && !only.includes(map.id)) continue;
   for (const mode of ['tdm', 'dom', 'hp', 'ffa', 'kc'] as Mode[]) {
     const setups: SoldierSetup[] = [];
     for (let i = 0; i < size * 2; i++) setups.push({ id: `b${i}`, name: `Bot${i}`, team: (i % 2) as 0 | 1, bot: true, loadout: DEFAULT_CLASSES[i % DEFAULT_CLASSES.length]! });

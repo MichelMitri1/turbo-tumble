@@ -20,6 +20,15 @@ Engine recordings (`audio/engines/`) are CC BY-SA adaptations of Wikimedia Commo
 CC0 by [Quaternius](https://quaternius.com): Ultimate Gun Pack, Ultimate Modular Characters
 (SWAT), Toon Shooter Game Kit. Converted with `tools/fps-assets.mjs`.
 
+Weapons, attachments, grenade and knife (`fps/wpn-*`, `fps/att-*`): original models for this project, built in Blender by
+`tools/blender/zh/`; editable sources in `assets-src/zero-hour/blend/`. Soldier and first-person arms (`fps/soldier-op.glb`,
+`fps/arms.glb`): body mesh from [MakeHuman](http://www.makehumancommunity.org) (CC0) on the Quaternius SWAT skeleton and
+animations (CC0), with original clothing and equipment (`tools/blender/zh/soldier.py`). Parked vehicles (`fps/prop-car-*`):
+this project's own fictional Crumple Zone cars, via `tools/zh-cars.mjs`.
+
+Foley (`fps/foley/`: reloads, steps, impacts, casings, blasts, jet, helicopter): CC0 recordings from Freesound, cut with
+`tools/zh-sfx.mjs`; every source is listed in `fps/foley/CREDITS.md`.
+
 Gun sounds (`fps/sfx/`): The Free Firearm Sound Library by Ben Jaszczak, Brian Nelson,
 Kevin Heras and Matthew Nanney — CC0
 (https://opengameart.org/content/the-free-firearm-sound-library). Trimmed with `tools/fps-sfx.mjs`.
@@ -68,3 +77,24 @@ CC0 1.0 (public domain):
 Velora also reuses the guns and gun sounds from `fps/` and the engine recordings from `audio/engines/` (see those sections).
 
 Converted with `tools/velora-assets.mjs`.
+
+## Windfall (`windfall/`)
+
+Characters, island, buildings, plants, props, ferry, kites, tools and every texture are original, sculpted, modelled and painted by
+the scripts in `tools/blender/wf/` and packed with `tools/wf-assets.mjs`.
+
+All movement (walking, running, crouching, jumping, falling) is original too, worked out live by `client/src/windfall/render/gait.ts`.
+Windfall also reuses the guns, gun sounds and some foley (`fps/foley`, `fps/zsfx`) from `fps/` (see that section). The recordings in
+`windfall/sfx/` are all CC0 from freesound.org, listed one by one in `windfall/sfx/CREDITS.md`. Remaining sounds are generated in the page.
+
+## Bloodwork (`bloodwork/`)
+
+- People (`people/`): Microsoft Rocketbox avatars, MIT, © Microsoft Corporation. Rebuilt with `tools/bloodwork/build-people.py`.
+- Motion (`motion.bin`): 100STYLE by Ian Mason, Sebastian Starke and Taku Komura, CC BY 4.0 (trimmed, resampled and retargeted), and the CMU Graphics
+  Lab Motion Capture Database (mocap.cs.cmu.edu, funded by NSF EIA-0196217).
+- Surface textures and evening sky (`level/`): Poly Haven, CC0. Names and checksums are in `tools/bloodwork/sources.json`.
+- Lettering (`fonts/`): Cabin and Cabin Condensed, SIL Open Font License 1.1.
+- Sounds (`sound/`): cut from the CC0 recordings listed in `bloodwork/sfx/CREDITS.md`, `fps/foley/CREDITS.md` and `windfall/sfx/CREDITS.md`; the rest is synthesised.
+- Locations, props and signs are original. Guns, gloves and gunshots are shared with `fps/` (see that section).
+
+Details: `docs/bloodwork/REFERENCES.md`.

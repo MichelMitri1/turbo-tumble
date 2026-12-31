@@ -572,7 +572,7 @@ export class ZRender {
     // Chalk wall weapons.
     const chalk = new THREE.MeshBasicMaterial({ color: '#f2efe6', transparent: true, opacity: 0.82 });
     for (const w of m.wallbuys) {
-      const model = w.weapon === 'frag' ? 'item-grenade' : w.weapon === 'bowie' ? 'item-knife-1' : WEAPON[w.weapon]?.model ?? '';
+      const model = w.weapon === 'frag' ? 'att-frag' : w.weapon === 'bowie' ? 'att-knife' : WEAPON[w.weapon]?.model ?? '';
       const o = cloneModel(model);
       o.traverse((n) => {
         if ((n as THREE.Mesh).isMesh) (n as THREE.Mesh).material = chalk;
@@ -581,16 +581,16 @@ export class ZRender {
       holder.position.set(w.x + w.nx * 0.025, w.y, w.z + w.nz * 0.025);
       holder.rotation.y = Math.atan2(w.nx, w.nz);
       if (w.weapon === 'frag') {
-        o.scale.setScalar(0.5);
+        o.scale.setScalar(1.7);
         const o2 = o.clone();
         o2.position.x = 0.2;
         holder.add(o2);
       } else if (w.weapon === 'bowie') {
-        o.scale.setScalar(0.8);
-        o.rotation.z = Math.PI / 2;
+        o.scale.setScalar(2);
+        o.position.x = -0.12;
       } else {
         const b = gunBounds(model);
-        const s = (WEAPON[w.weapon]!.scale ?? 0.15) * 1.35;
+        const s = (WEAPON[w.weapon]!.scale ?? 1) * 1.25;
         o.scale.setScalar(s);
         o.position.set(-((b.min.x + b.max.x) / 2) * s, -((b.min.y + b.max.y) / 2) * s, 0);
       }

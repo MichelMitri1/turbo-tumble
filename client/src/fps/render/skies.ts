@@ -84,11 +84,12 @@ export function skyDome(name: SkyName, sunDir: THREE.Vector3): THREE.Mesh | null
 }
 
 /** Image-based lighting from the sky (PMREM), for reflections and soft fill on the scanned surfaces. */
-export function skyEnvironment(renderer: THREE.WebGLRenderer, name: SkyName): THREE.Texture | null {
+export function skyEnvironment(renderer: THREE.WebGLRenderer, name: SkyName): THREE.WebGLRenderTarget | null {
   const tex = textures.get(name);
   if (!tex) return null;
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const env = pmrem.fromEquirectangular(tex).texture;
+  // The target, not just its texture: disposing the texture alone leaves the GPU memory behind.
+  const env = pmrem.fromEquirectangular(tex);
   pmrem.dispose();
   return env;
 }

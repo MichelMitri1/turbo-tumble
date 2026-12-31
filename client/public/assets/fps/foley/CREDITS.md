@@ -1,0 +1,80 @@
+# Zero Hour foley sources
+
+Every recording is Creative Commons 0 (public domain) on freesound.org, cut and levelled by `tools/zh-sfx.mjs`.
+
+- magout: “AK-47 Assault Rifle being unloaded and reloaded” by serøutōnin--deprivəd — https://freesound.org/s/674742/
+- magout: “Assault Rifle Reload” by Kodack — https://freesound.org/s/256912/
+- magout: “Assault Rifle Reload” by qubodup — https://freesound.org/s/815879/
+- magout: “An M16 Rifle being reloaded while empty; full sequence” by serøutōnin--deprivəd — https://freesound.org/s/725397/
+- magin: “AK-47 Assault Rifle being unloaded and reloaded” by serøutōnin--deprivəd — https://freesound.org/s/674742/
+- magin: “An M16 Rifle being reloaded while empty; full sequence” by serøutōnin--deprivəd — https://freesound.org/s/725397/
+- magin: “Assault Rifle Reload” by qubodup — https://freesound.org/s/815879/
+- magin: “Assault Rifle Reload” by Kodack — https://freesound.org/s/256912/
+- charge: “Ruger 10/22 rifle being reloaded while empty. Full sequence” by serøutōnin--deprivəd — https://freesound.org/s/674748/
+- charge: “Assault Rifle Reload” by qubodup — https://freesound.org/s/815879/
+- charge: “AR15 Various Sounds” by wadaltmon — https://freesound.org/s/263513/
+- charge: “An M16 Rifle being reloaded while empty; full sequence” by serøutōnin--deprivəd — https://freesound.org/s/725397/
+- chargebig: “Pulling and Releasing Barrett M82A1 Charging Handle to Load Round 2” by qubodup — https://freesound.org/s/855599/
+- chargebig: “Wasr RPK Charge Foreward1.mp3” by Pjkasinski3 — https://freesound.org/s/171631/
+- pmagout: “A Glock handgun having its magazine removed and re-inserted // 3 takes” by serøutōnin--deprivəd — https://freesound.org/s/854460/
+- pmagin: “A Glock handgun having its magazine removed and re-inserted // 3 takes” by serøutōnin--deprivəd — https://freesound.org/s/854460/
+- slide: “Browning Hi-Power handgun being cocked 5x” by serøutōnin--deprivəd — https://freesound.org/s/674744/
+- slide: “Sig Sauer P229 Handgun slide rack.wav” by nikkolaus — https://freesound.org/s/442560/
+- boltopen: “22 bolt action rifle cycle” by Metrolynn — https://freesound.org/s/620928/
+- boltopen: “.22 Bolt Action Long Rifle Rechambering” by AlexCoover — https://freesound.org/s/706404/
+- boltclose: “22 bolt action rifle cycle” by Metrolynn — https://freesound.org/s/620928/
+- boltclose: “.22 Bolt Action Long Rifle Rechambering” by AlexCoover — https://freesound.org/s/706404/
+- pump: “Pump Action Shotgun” by awrmacd — https://freesound.org/s/387190/
+- pump: “Shotgun Pump.wav” by Dentrabert — https://freesound.org/s/673320/
+- shell: “Shotgun Shell Load” by Bratish — https://freesound.org/s/500293/
+- shell: “A SPAS 12 shotgun being loaded with 3 shells and cocked” by serøutōnin--deprivəd — https://freesound.org/s/882671/
+- dry: “A rifle being dry fired once” by serøutōnin--deprivəd — https://freesound.org/s/725402/
+- dry: “9mm Handgun Being Dry Fired” by serøutōnin--deprivəd — https://freesound.org/s/674568/
+- pin: “small metal object fall ” by nicktermer — https://freesound.org/s/259553/
+- casing: “empty shotgun shells/casings hitting ground bouncing” by Metrolynn — https://freesound.org/s/620929/
+- casing: “Metal_Shell_Spin_10” by BlondPanda — https://freesound.org/s/777923/
+- casing: “Small_Bullet_Very_Soft_Hit_07” by BlondPanda — https://freesound.org/s/778028/
+- casing: “Shell Casing 5.wav” by NicJonesAudio — https://freesound.org/s/347604/
+- cloth: “Jacket/Cloth Rustle 9” by brandondelehoy — https://freesound.org/s/494797/
+- cloth: “Nylon Jacket or Raincoat” by IENBA — https://freesound.org/s/658410/
+- cloth: “Soft Fabric Rustle 2” by IENBA — https://freesound.org/s/850704/
+- whoosh: “Small Knife Whoosh.wav” by Shamewap — https://freesound.org/s/389690/
+- whoosh: “Knife/sword swing” by spycrah — https://freesound.org/s/471097/
+- whoosh: “FX - Swoosh - Knife (High Pitch)” by bolkmar — https://freesound.org/s/475136/
+- stepHard: “Footsteps on concrete” by florianreichelt — https://freesound.org/s/459964/
+- stepHard: “Hiking Boot Footsteps on Stone” by Fission9 — https://freesound.org/s/521590/
+- stepSoft: “Footsteps_6_Dirt_shoe.wav” by monte32 — https://freesound.org/s/353799/
+- stepSoft: “Footsteps_On_Dirt.wav” by lzmraul — https://freesound.org/s/389454/
+- stepSoft: “Footsteps - Dirt, Grass, Ground, Nature” by SecureSubset — https://freesound.org/s/813621/
+- stepSoft: “Footsteps Dirt Gravel” by PotatokingXII — https://freesound.org/s/352870/
+- stepGravel: “Hiking Boot Footsteps on Gravel” by Fission9 — https://freesound.org/s/521588/
+- stepGravel: “Footsteps outdoors gravel.wav” by jedg — https://freesound.org/s/505831/
+- stepMetal: “Footsteps on Metal” by IENBA — https://freesound.org/s/698697/
+- stepMetal: “Footsteps on Metal Floor” by nate_asdfg — https://freesound.org/s/463811/
+- stepMetal: “Footsteps On Metal” by IENBA — https://freesound.org/s/834029/
+- stepWood: “Footsteps_Wood_Walk_Mono.wav” by Nox_Sound — https://freesound.org/s/543685/
+- stepWood: “Footsteps on Wood Floor.wav” by mrh4hn — https://freesound.org/s/426620/
+- stepSnow: “Footsteps_Mountain_Boots_Snow_Walk_Mono.wav” by Nox_Sound — https://freesound.org/s/613849/
+- fall: “Body fall.wav” by DylanTheFish — https://freesound.org/s/417994/
+- fall: “BODY FALL - V HVY - DIRT” by leonelmail — https://freesound.org/s/504626/
+- fall: “Thud / Falling on wooden floor / Snapping, breaking neck” by Breviceps — https://freesound.org/s/447922/
+- whizz: “BLLTBy_Bullet Fly By with Ricochet x 4” by harrisonlace — https://freesound.org/s/886465/
+- ricochet: “Ricochet 4.wav” by saturdaysoundguy — https://freesound.org/s/394187/
+- ricochet: “.22 ricochet.mp3” by cedarstudios — https://freesound.org/s/148827/
+- hitDirt: “Bullet impact ground (subsonic) SFX” by modusmogulus — https://freesound.org/s/789388/
+- hitDirt: “Single Rock hit dirt 2.wav” by worthahep88 — https://freesound.org/s/319229/
+- hitDirt: “Single Rock hit Dirt.wav” by worthahep88 — https://freesound.org/s/319222/
+- hitFlesh: “VisceralBulletImpacts.wav” by u1769092 — https://freesound.org/s/423301/
+- glass: “Hard Glass Break 2” by ElevatorFan2020 — https://freesound.org/s/861043/
+- glass: “Breaking Glass 3” by Bricklover — https://freesound.org/s/560768/
+- glass: “Glass_Shards_Impact_05” by BlondPanda — https://freesound.org/s/778608/
+- blast: “Explosion, Medium Blast” by Kinoton — https://freesound.org/s/516914/
+- blast: “Explosion 2.wav” by Deganoth — https://freesound.org/s/165910/
+- blast: “Big Explosion” by Bratish — https://freesound.org/s/500795/
+- blast: “Explosion.mp3” by florianreichelt — https://freesound.org/s/563010/
+- blastFar: “distant explosion” by Kostrava — https://freesound.org/s/324277/
+- blastFar: “Distant Explosion” by Mr_KeybOred — https://freesound.org/s/372086/
+- blastFar: “Distant Explosion” by Qvantor — https://freesound.org/s/879283/
+- blastFar: “Huge Distant Explosion” by Fission9 — https://freesound.org/s/476225/
+- jet: “Jet Plane Flyby.flac” by qubodup — https://freesound.org/s/189446/
+- heli: “Helicopter.wav” by marciamars — https://freesound.org/s/148916/

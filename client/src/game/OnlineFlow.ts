@@ -67,6 +67,15 @@ export class OnlineFlow {
     return this.net?.room != null;
   }
 
+  get isHost(): boolean {
+    return !!this.net && this.net.lobby()?.hostId === this.net.sessionId;
+  }
+
+  /** Host only: start the running race over for everyone. */
+  restart(): void {
+    this.net?.send(Msg.StartRace, { restart: true });
+  }
+
   get client(): NetClient | null {
     return this.net;
   }

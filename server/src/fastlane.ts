@@ -184,10 +184,12 @@ export class FastLane {
       if (f.seq <= (peer.seqIn.get(f.type) ?? 0)) return;
       peer.seqIn.set(f.type, f.seq);
     }
-    // The client must still be in the room.
-    if (!this.room.clients.some((x) => x === c)) return;
+    // The player must still be in the room. After a reconnection they are a new Client object with
+    // the same session, while this channel lives on: look them up, or their messages would be lost.
+    const now = this.room.clients.find((x) => x.sessionId === c.sessionId);
+    if (!now) return;
     try {
-      h(c, f.kind === 0 ? JSON.parse(dec.decode(f.body)) : f.body);
+      h(now, f.kind === 0 ? JSON.parse(dec.decode(f.body)) : f.body);
     } catch (e) {
       console.warn('[fastlane] bad message', f.type, e);
     }

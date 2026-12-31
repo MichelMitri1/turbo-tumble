@@ -242,7 +242,7 @@ body { background: radial-gradient(circle at 50% 38%, #4a2f9a 0%, #2e2670 40%, v
 .kk-hand { --cw: var(--hcw); grid-column: 1 / -1; display: flex; justify-content: center; padding: 28px 12px calc(var(--cw) * 0.3); min-height: calc(var(--cw) * 1.7 + 28px); }
 .kk-hand .kk-card__text { min-height: 2.5em; }
 /* Overlap more as the hand grows (it always fits the screen width) and flatten the arc to match. */
-.kk-slot { --s: min(1, 8 / var(--n)); margin: 0 calc((min(var(--cw) * 0.66, (100vw - 48px - var(--cw)) / max(1, var(--n) - 1)) - var(--cw)) / 2); transform: rotate(calc(var(--k) * 3deg * var(--s))) translateY(calc(var(--k) * var(--k) * 1.6px * var(--s) * var(--s))); transform-origin: 50% 140%; transition: transform 0.15s ease; z-index: 1; }
+.kk-slot { --s: min(1, 8 / var(--n)); margin: 0 calc((min(var(--cw) * 0.66, (var(--hand-avail, 100vw) - 48px - var(--cw)) / max(1, var(--n) - 1)) - var(--cw)) / 2); transform: rotate(calc(var(--k) * 3deg * var(--s))) translateY(calc(var(--k) * var(--k) * 1.6px * var(--s) * var(--s))); transform-origin: 50% 140%; transition: transform 0.15s ease; z-index: 1; }
 .kk-slot:hover { transform: rotate(calc(var(--k) * 3deg * var(--s))) translateY(-16px) scale(1.06); z-index: 5; }
 .kk-slot .kk-card.sel { transform: translateY(-30px); box-shadow: 0 4px 0 var(--ink), 0 0 0 4px var(--yellow), 0 0 22px var(--yellow); }
 
@@ -404,4 +404,92 @@ body { background: radial-gradient(circle at 50% 38%, #4a2f9a 0%, #2e2670 40%, v
   .kk-logo1 { font-size: 42px; }
   .kk-logo2 { font-size: 50px; }
   .kk-row { gap: 6px; }
+}
+
+/* ---------- phones ---------- */
+.kk-topbar { top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); }
+
+@media (any-pointer: coarse) {
+  .kk-chip { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .kk-seg button { min-height: 44px; }
+  .kk-hand { padding-bottom: max(calc(var(--cw) * 0.3), calc(env(safe-area-inset-bottom) + 14px)); }
+  .kk-slot:hover { transform: rotate(calc(var(--k) * 3deg * var(--s))) translateY(calc(var(--k) * var(--k) * 1.6px * var(--s) * var(--s))); z-index: 1; }
+}
+
+/*
+ * Phone held sideways: cats along the top between the corner buttons, the piles and the log on the
+ * left, your hand and buttons on the right. Fits in ~390px of height.
+ */
+@media (any-pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+  :root { --cw: clamp(48px, 15.5vh, 70px); --hcw: clamp(66px, 22vh, 92px); }
+  .kk-chip { font-size: 13px; padding: 4px 9px; }
+  #log-btn { font-size: 0; }
+  #log-btn::before { content: '📜'; font-size: 15px; }
+  .kk-topbar__right { gap: 5px; }
+  .kk-table {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'seats seats' 'center me' 'lane me';
+    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+    column-gap: 8px; row-gap: 2px;
+  }
+  .kk-seats { grid-area: seats; flex-wrap: nowrap; gap: 2px; justify-content: center; margin: 0 200px 0 100px; min-width: 0; }
+  .kk-seat { min-width: 0; padding: 2px 4px 5px; }
+  .kk-seat__avatar { width: 40px; height: 36px; }
+  .kk-seat__name { font-size: 12px; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kk-seat__fan { height: 24px; width: 54px; }
+  .kk-seat__fan i { width: 14px; height: 20px; transform: translateX(calc(var(--k) * 4px)) rotate(calc(var(--k) * 6deg)); }
+  .kk-seat__fan i.gold { transform: translateX(20px) rotate(14deg); }
+  .kk-seat__fan b { font-size: 12px; padding: 0 5px; }
+  .kk-seat__out { height: 24px; }
+  .kk-seat.turn { transform: translateY(2px); }
+  .kk-center { grid-area: center; flex-wrap: wrap; align-content: center; gap: 10px 14px; }
+  .kk-mat { padding: 6px 6px 14px; gap: 5px; }
+  .kk-mat__slot { width: calc(var(--cw) * 0.8); }
+  .kk-mat__slot .kk-card { --cw: calc(var(--cw) * 0.8); }
+  .kk-mat__slot span { height: calc(var(--cw) * 1.12); font-size: 8px; }
+  .kk-peek { flex-basis: 100%; max-width: none; flex-direction: row; flex-wrap: wrap; justify-content: center; }
+  .kk-faceup .kk-card.tiny { --cw: 30px; }
+  .kk-lane { grid-area: lane; height: 44px; }
+  .kk-tick { font-size: 11px; }
+  .kk-waiting { font-size: 11px; padding: 2px 8px; }
+  .kk-me { --hand-avail: 56vw; grid-area: me; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr); align-items: center; align-self: stretch; padding: 6px 8px 0; gap: 2px 8px; }
+  .kk-me__avatar { width: 42px; height: 38px; }
+  .kk-me__info b { font-size: 16px; }
+  .kk-hint { display: none; }
+  .kk-actions { grid-column: 2; grid-row: 1; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .kk-actions .kk-btn { padding: 6px 12px; min-height: 44px; }
+  .kk-actions .kk-display { font-size: 18px !important; }
+  .kk-hand { grid-column: 1 / -1; align-self: end; padding: 20px 4px max(10px, env(safe-area-inset-bottom)); min-height: calc(var(--cw) * 1.4 + 30px); }
+  .kk-hand .kk-card__text { min-height: 2.2em; }
+  .kk-modal { padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
+  .kk-modal__panel { max-height: calc(100dvh - 16px); padding: 12px 16px; gap: 8px; }
+}
+
+/* Phone upright: more than five cards go in two rows; the back row shows each card's name and art. */
+@media (any-pointer: coarse) and (orientation: portrait) {
+  .kk-hand.two {
+    --hc: min(var(--hcw), calc((100vw - 28px) / var(--r) + 14px));
+    display: grid; grid-template-columns: repeat(var(--r), minmax(0, 1fr)); justify-items: center; align-items: start;
+    /* The front row tucks over the back one, leaving its name and picture showing. */
+    grid-auto-rows: calc(var(--hc) * 0.78);
+    padding: 18px 6px calc(var(--hc) * 0.62 + max(8px, env(safe-area-inset-bottom)));
+    min-height: 0;
+  }
+  .kk-hand.two .kk-slot { margin: 0; transform: none; }
+  .kk-hand.two .kk-slot .kk-card { --cw: var(--hc); }
+}
+
+/* Short phones upright (SE, small Androids): smaller table cards and a shorter log, so nothing overlaps. */
+@media (any-pointer: coarse) and (orientation: portrait) and (max-height: 720px) {
+  :root { --cw: 56px; }
+  .kk-seat__avatar { width: 42px; height: 38px; }
+  .kk-seat__fan { height: 26px; }
+  .kk-seat__out { height: 26px; }
+  .kk-mat__slot { width: 44px; }
+  .kk-mat__slot .kk-card { --cw: 44px; }
+  .kk-mat__slot span { height: 62px; }
+  .kk-lane { height: 50px; }
+  .kk-lane .kk-tick:nth-child(n + 3) { display: none; }
+  .kk-me__avatar { width: 46px; height: 42px; }
 }

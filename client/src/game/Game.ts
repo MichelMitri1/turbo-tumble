@@ -428,7 +428,12 @@ export class Game {
   }
 
   private restart(): void {
-    if (!this.lastConfig || this.flow === 'online') return;
+    if (this.flow === 'online') {
+      this.online.restart();
+      this.setPaused(false);
+      return;
+    }
+    if (!this.lastConfig) return;
     if (this.gp) {
       // Restart only this track, on the same grid, without the points of the abandoned run.
       this.gp.rollback();
@@ -514,6 +519,7 @@ export class Game {
   private setPaused(paused: boolean): void {
     // Online races can't stop the clock: the menu opens over the live race.
     this.loop.paused = paused && this.flow !== 'online';
+    if (paused && this.flow === 'online') this.pause.setOnline(true, this.online.isHost);
     this.pause.setOpen(paused);
     this.session.suppressInput = paused && this.flow === 'online';
     this.session.audio.setPaused(paused);

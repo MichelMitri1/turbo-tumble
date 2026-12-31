@@ -80,8 +80,14 @@ export class RaceRoom extends Room<{ state: LobbyState }> {
       if (client.sessionId !== s.hostId || s.phase !== 'lobby') return;
       this.applySettings(sanitizeSettings(msg, this.settings));
     });
-    this.onMessage(Msg.StartRace, (client) => {
+    this.onMessage(Msg.StartRace, (client, msg?: { restart?: boolean }) => {
       if (client.sessionId !== s.hostId) return;
+      if (msg?.restart) {
+        if (s.phase === 'lobby') return;
+        this.startRace(true);
+        this.broadcast(Msg.Notice, 'The host restarted the race');
+        return;
+      }
       const error = this.startProblem();
       if (error) client.send(Msg.Notice, error);
       else this.startRace();
@@ -194,7 +200,7 @@ export class RaceRoom extends Room<{ state: LobbyState }> {
     return null;
   }
 
-  private startRace(): void {
+  private startRace(restart = false): void {
     const s = this.state;
     const settings = this.settings;
     const def = getTrack(settings.trackId);
@@ -202,7 +208,8 @@ export class RaceRoom extends Room<{ state: LobbyState }> {
     const humans: RacerSetup[] = [];
     const humanOwners: string[] = [];
     s.members.forEach((m) => {
-      if (!m.connected) return;
+      // In a restart, whoever is briefly away keeps their kart (on autopilot until they are back).
+      if (!m.connected && !restart) return;
       m.seats.forEach((seat, k) => {
         humans.push(humanSetup(`${m.sessionId}:${k}`, seat.name, seat.character, seat.kart));
         humanOwners.push(m.sessionId);
@@ -221,9 +228,10 @@ export class RaceRoom extends Room<{ state: LobbyState }> {
     };
     this.race?.dispose();
     this.race = new ServerRace(start);
+    for (const m of s.members.values()) if (!m.connected) this.race.setConnected(m.sessionId, false);
     this.accumulator = 0;
     s.phase = 'racing';
-    s.raceCount++;
+    if (!restart) s.raceCount++;
     void this.lock();
     void this.setMetadata({ code: this.roomId, phase: 'racing' });
     this.broadcast(Msg.RaceStart, start);

@@ -19,13 +19,15 @@ export interface Box {
   kind: string;
 }
 
-const CELL = 16;
+export const CELL = 16;
 
 export class Statics {
   readonly boxes: Box[] = [];
   private grid = new Map<number, number[]>();
   // Flattened copy for the hot loop: 18 floats per box.
   data = new Float64Array(0);
+  /** 1 for rails and barriers: narrow enough to slip between two nodes of a car. */
+  ridge = new Uint8Array(0);
 
   add(b: Box): number {
     const id = this.boxes.length;
@@ -59,6 +61,7 @@ export class Statics {
       d.set([b.cx, b.cy, b.cz, ...b.ax, ...b.ay, ...b.az, b.hx, b.hy, b.hz, b.grip, b.surf, 0], i * 18);
     });
     this.data = d;
+    this.ridge = Uint8Array.from(this.boxes, (b) => ((b.kind === 'rail' || b.kind === 'barrier') && b.hx < 0.35 && b.hz > 0.9 ? 1 : 0));
   }
 
   cellList(x: number, z: number): number[] | undefined {

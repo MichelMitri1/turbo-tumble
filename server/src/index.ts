@@ -36,6 +36,10 @@ import { SpinRoom } from './rooms/SpinRoom';
 import { BarRoom } from './rooms/BarRoom';
 import { LiveFireRoom } from './rooms/LiveFireRoom';
 import { SlingRoom } from './rooms/SlingRoom';
+import { CrumpleRoom } from './rooms/CrumpleRoom';
+import { WindfallRoom } from './rooms/WindfallRoom';
+import { WF_ROOM } from '../../client/src/windfall/net/protocol';
+import { CRUMPLE_ROOM } from '../../client/src/crumple/net/protocol';
 import { realmsHttp } from './blockhollow/realms';
 import { aiHttp } from './blockhollow/ai';
 import { BH_ROOM } from '../../client/src/voxel/net/protocol';
@@ -190,6 +194,8 @@ server.define(SP_ROOM, SpinRoom);
 server.define(BF_ROOM, BarRoom);
 server.define(LF_ROOM, LiveFireRoom);
 server.define(SG_ROOM, SlingRoom);
+server.define(CRUMPLE_ROOM, CrumpleRoom);
+server.define(WF_ROOM, WindfallRoom).filterBy(['squads']);
 // One room per live realm: everyone joining realm ABC123 lands in the same room.
 server.define(BH_ROOM, BlockhollowRoom).filterBy(['realm']);
 

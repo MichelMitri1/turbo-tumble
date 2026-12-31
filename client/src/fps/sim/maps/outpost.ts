@@ -61,8 +61,8 @@ export function outpost(): MapDef {
     b.prop('prop-barrier-large', x, z, r, 1, { tint: '#b8ad96' });
   // Wrecks and containers.
   b.prop('prop-tank', -21, 17, 1, [2.6, 1.4, 2.6], { tint: '#6b6a4a' });
-  b.prop('prop-debris-brokencar', 18, -6, 1, 1, { tint: '#8a7a60' });
-  b.prop('prop-debris-brokencar', -26, -16, 0, 1, { tint: '#6a5a4a' });
+  b.car(18, -6, 1, '#8a7a60', 'pickup');
+  b.car(-26, -16, 0, '#6a5a4a', 'pickup');
   b.prop('prop-container-long', 24, -30, 0, CONTAINER_L, { tint: '#8a5a2a' });
   b.prop('prop-container-small', 30, -24, 1, CONTAINER_S, { tint: '#4a5a3a' });
   b.prop('prop-container-long', -24, 30, 0, CONTAINER_L, { tint: '#5a4a3a' });

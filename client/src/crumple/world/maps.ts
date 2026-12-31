@@ -59,19 +59,25 @@ const proving: MapDef = {
     [-330, -120, -170, 120, Surf.Dirt, 20],
   ],
   roads: [
-    { pts: stadium(350, 380), closed: true, kind: 'track', lanes: 3, laneW: 4, speed: 150, bank: 0.26, flatY: 20, rails: 'all', shoulder: 3, oneWay: true },
+    { pts: stadium(350, 380), closed: true, kind: 'track', lanes: 3, laneW: 4, speed: 150, bank: 0.26, flatY: 20, rails: 'all', shoulder: 3, oneWay: true, circuit: 'speedbowl', start: 0.045 },
     {
-      pts: [[-300, -205], [-150, -180], [-60, -232], [40, -190], [160, -186], [290, -222], [305, -300], [180, -340], [60, -292], [-40, -342], [-200, -332], [-312, -292]],
+      pts: [
+        [-262, -186], [-130, -180], [0, -180], [130, -180], [262, -181], [352, -160], [408, -104], [428, -30], [462, 36], [520, 68], [577, 40], [588, -30], [556, -100],
+        [514, -168], [462, -236], [386, -272], [296, -262], [212, -286], [128, -322], [40, -306], [-54, -326], [-160, -330], [-262, -322], [-332, -286], [-346, -230], [-318, -198],
+      ],
       closed: true,
       kind: 'road',
+      circuit: 'handling',
+      start: 0.06,
       lanes: 1,
-      laneW: 4,
+      laneW: 11,
+      shoulder: 2.4,
       speed: 70,
       flatY: 20,
       oneWay: true,
     },
     { pts: [[-330, 285], [0, 285], [330, 285]], kind: 'road', lanes: 2, laneW: 4, speed: 0, flatY: 20, oneWay: true },
-    { pts: [[340, 295], [560, 430], [760, 330], [830, 60], [800, -260], [690, -470], [740, -620], [700, -720]], kind: 'dirt', lanes: 1, laneW: 3.5, speed: 0, smooth: 16, maxGrade: 0.3 },
+    { pts: [[240, 292], [252, 335], [258, 380], [272, 430], [400, 478], [600, 430], [760, 330], [830, 60], [800, -260], [690, -470], [740, -620], [700, -720]], kind: 'dirt', lanes: 1, laneW: 3.5, speed: 0, smooth: 16, maxGrade: 0.3 },
   ],
   trees: { density: 0.55, kinds: ['pine', 'oak', 'oak', 'shrub'], maxSlope: 0.7 },
   build(c) {
@@ -108,13 +114,17 @@ const proving: MapDef = {
     for (let k = 0; k < 10; k++) c.prop({ kind: 'cone', cx: 200 + k * 12, cy: y + 0.35, cz: 105, sx: 0.4, sy: 0.7, sz: 0.4 });
     // Dirt-area jumps.
     ramp(-200, -100, 6, 0.32, 4, Math.PI);
+    // The facility itself: workshops behind the crash pad, a control tower between the pads.
+    c.prop({ kind: 'building', style: 'hall', cx: -40, cy: y + 4, cz: 158, sx: 46, sy: 8, sz: 22, color: '#c9ced2' });
+    c.prop({ kind: 'building', style: 'hall', cx: 34, cy: y + 3, cz: 158, sx: 30, sy: 6, sz: 18, color: '#8fa0ab' });
+    c.prop({ kind: 'building', style: 'tower', cx: 151, cy: y + 7, cz: -40, sx: 9, sy: 14, sz: 9, color: '#dcdcd6' });
   },
   spawns: [
     { name: 'Crash pad', x: 0, z: 60, yaw: 0 },
     { name: 'Oval start', x: 0, z: 0, yaw: 0, road: 0, at: 0.02 },
     { name: 'Drag strip', x: -322, z: 285, yaw: -Math.PI / 2 },
     { name: 'Handling circuit', x: 0, z: 0, yaw: 0, road: 1, at: 0.05 },
-    { name: 'Hill climb', x: 352, z: 302, yaw: Math.atan2(-220, -135) },
+    { name: 'Hill climb', x: 0, z: 0, yaw: 0, road: 3, at: 0.004 },
   ],
 };
 
@@ -169,11 +179,13 @@ const pinecrest: MapDef = {
     c.lineRoad(1, 0.36, 0.64, { setback: 4, spacing: 3, depth: [10, 16], height: [5, 14], width: [9, 16], colors });
     c.lineRoad(4, 0.05, 0.95, { setback: 4, spacing: 4, depth: [9, 14], height: [4, 9], width: [8, 13], colors });
     c.lineRoad(5, 0.05, 0.95, { setback: 4, spacing: 4, depth: [9, 14], height: [4, 9], width: [8, 13], colors });
-    // Gas station canopy at the town's west edge.
+    // Gas station at the town's west edge: shop, canopy on four posts, two pump islands.
     const gx = -330,
       gz = 60;
     const gy = c.ground(gx, gz);
-    c.prop({ kind: 'building', cx: gx, cy: gy + 2, cz: gz + 26, sx: 18, sy: 4, sz: 9, color: '#e9e6df' });
+    c.prop({ kind: 'building', style: 'hall', cx: gx, cy: gy + 2, cz: gz + 26, sx: 18, sy: 4, sz: 9, color: '#e9e6df' });
+    c.prop({ kind: 'building', style: 'canopy', cx: gx, cy: gy + 5.5, cz: gz + 1, sx: 16, sy: 0.7, sz: 14, color: '#f2efe8' });
+    for (const dz of [-4, 6]) for (const dx of [-2.4, 2.4]) c.prop({ kind: 'building', style: 'pump', cx: gx + dx, cy: gy + 0.85, cz: gz + dz, sx: 0.9, sy: 1.7, sz: 0.55, color: '#c33a22' });
     for (const [dx, dz] of [[-6, -4], [6, -4], [-6, 6], [6, 6]] as [number, number][]) c.prop({ kind: 'pole', cx: gx + dx, cy: gy + 2.6, cz: gz + dz, sx: 0.4, sy: 5.2, sz: 0.4 });
   },
   spawns: [
@@ -214,26 +226,13 @@ const redmesa: MapDef = {
   },
   roads: [
     { pts: [[-1120, 950], [-800, 620], [-520, 520], [-260, 200], [-60, 40], [180, -160], [420, -260], [700, -520], [900, -820], [1120, -1000]], kind: 'road', lanes: 1, laneW: 3.7, speed: 95, smooth: 140, maxGrade: 0.06, rails: 'bridge' },
-    { pts: ellipse(-200, -380, 380, 300, 14, 0.12, 5), closed: true, kind: 'dirt', lanes: 1, laneW: 4, speed: 0, smooth: 12, maxGrade: 0.35 },
+    { pts: ellipse(-200, -380, 380, 300, 14, 0.12, 5), closed: true, kind: 'dirt', circuit: 'mesa', start: 0.0, lanes: 1, laneW: 5, shoulder: 1.6, speed: 0, smooth: 64, maxGrade: 0.12, jumps: [0.1, 0.35, 0.62, 0.85].map((at) => ({ at, h: 0.95, up: 16, top: 6, down: 26 })) },
     { pts: [[180, -160], [400, 120], [620, 300], [800, 200], [900, -60], [760, -300]], kind: 'dirt', lanes: 1, laneW: 4, speed: 0, smooth: 10, maxGrade: 0.4 },
   ],
   trees: { density: 0.18, kinds: ['cactus', 'shrub', 'shrub'], maxSlope: 0.5 },
   build(c) {
-    // Jumps along the dirt loop.
-    const r = c.map.roads[1]!;
-    for (const f of [0.1, 0.35, 0.62, 0.85]) {
-      const i = Math.floor(f * r.n);
-      const yaw = Math.atan2(-r.tx[i]!, -r.tz[i]!);
-      const x = r.x[i]!,
-        z = r.z[i]!;
-      const y = c.ground(x, z);
-      const pitch = 0.26,
-        len = 8,
-        t = 4;
-      c.prop({ kind: 'ramp', cx: x, cy: y + (len / 2) * Math.sin(pitch) - t / 2 / Math.cos(pitch) + 0.02, cz: z, sx: 5, sy: t, sz: len, pitch, yaw, color: '#8a6a4a' });
-    }
     // A few shacks.
-    for (const [x, z] of [[-60, 90], [-40, 110], [200, -210]] as [number, number][]) c.prop({ kind: 'building', cx: x, cz: z, sx: 8, sy: 3.5, sz: 6, color: '#b69a7a', cy: c.ground(x, z) + 1.6 });
+    for (const [x, z] of [[-60, 90], [-40, 110], [200, -210]] as [number, number][]) c.prop({ kind: 'building', style: 'house', cx: x, cz: z, sx: 8, sy: 3.5, sz: 6, color: '#b69a7a', cy: c.ground(x, z) + 1.6 });
   },
   spawns: [
     { name: 'Desert highway', x: 0, z: 0, yaw: 0, road: 0, at: 0.45 },

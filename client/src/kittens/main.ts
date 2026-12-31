@@ -437,6 +437,9 @@ function render(): void {
   const hand = [...v.hand].sort((a, b) => CARD_INFO[a.type].order - CARD_INFO[b.type].order || title(a).localeCompare(title(b)));
   for (const id of [...selected]) if (!hand.some((c) => c.id === id)) selected.delete(id);
   const n = hand.length;
+  // Phones held upright show a big hand in two rows (CSS decides when), so every card name stays readable.
+  $('#hand').classList.toggle('two', n > 5);
+  $('#hand').style.setProperty('--r', String(Math.ceil(n / 2)));
   setHTML($('#hand'), hand
     .map((c, k) => {
       const mid = (n - 1) / 2;

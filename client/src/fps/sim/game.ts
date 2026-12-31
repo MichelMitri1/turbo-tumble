@@ -1551,7 +1551,7 @@ export class Game {
           const nav = this.navGrid();
           if (u.repath <= 0 || !u.path.length) {
             u.repath = 0.8;
-            u.path = nav.path(nav.nearest(u.x, u.y, u.z), nav.nearest(t.m.x, t.m.y, t.m.z), 3000);
+            u.path = nav.path(nav.nearest(u.x, u.y, u.z), nav.nearest(t.m.x, t.m.y, t.m.z));
           }
           // Run along the path (straight at the target when it's in the open).
           let gx = t.m.x;

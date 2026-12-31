@@ -1,35 +1,59 @@
 import { ZM_SFX } from './sim/zweapons';
 import type { WeaponClass } from './sim/weapons';
 
-export type Surface = 'hard' | 'soft' | 'metal' | 'wood';
+export type Surface = 'hard' | 'soft' | 'gravel' | 'snow' | 'metal' | 'wood';
+
+/** Where a sound comes from, relative to the listener: `pan` −1..1, `muffle` 0 (clear) .. 1 (behind solid walls). */
+export interface Dir {
+  pan: number;
+  muffle: number;
+}
+export type Pan = number | Dir;
+/** How a weapon is reloaded (the same families the first-person animation uses). */
+export type ReloadKind = 'mag' | 'pump' | 'clip' | 'revolver' | 'hinge';
+
+/** Recorded foley banks (CC0; tools/zh-sfx.mjs): each is one sprite, cut up by foley.json. */
+const FOLEY = ['magout', 'magin', 'charge', 'chargebig', 'pmagout', 'pmagin', 'slide', 'boltopen', 'boltclose', 'pump', 'shell', 'dry', 'pin', 'casing', 'cloth', 'whoosh', 'stepHard', 'stepSoft', 'stepGravel', 'stepMetal', 'stepWood', 'stepSnow', 'fall', 'whizz', 'ricochet', 'hitDirt', 'hitFlesh', 'glass', 'blast', 'blastFar', 'jet', 'heli'] as const;
+type Bank = (typeof FOLEY)[number];
+const STEP: Record<Surface, Bank> = { hard: 'stepHard', soft: 'stepSoft', gravel: 'stepGravel', snow: 'stepSnow', metal: 'stepMetal', wood: 'stepWood' };
 
 /** Enemy gunfire further than this is inaudible under the action (and costs nodes). */
 const SHOT_CULL = 90;
 /** Most gunshot voices playing at once (a full lobby on full-auto). */
-const MAX_SHOT_VOICES = 40;
+const MAX_SHOT_VOICES = 28;
+/** Most foley voices (steps, impacts, casings, handling) at once; your own handling always plays. */
+const MAX_FOLEY_VOICES = 26;
 
 /**
  * Real recordings per weapon (CC0, The Free Firearm Sound Library; tools/fps-sfx.mjs):
  * `src` = recording, `rate` = playback rate (heavier calibre → lower), `vol` = level.
  * Each recording has a `near` take (your gun) and a `far` take (other players at range).
  */
-export const GUN_SFX: Record<string, { src: string; rate: number; vol: number }> = {
-  m13: { src: 'ar15', rate: 1, vol: 1 },
-  kr47: { src: 'ak47', rate: 1, vol: 1 },
-  grau: { src: 'ar15', rate: 1.08, vol: 0.95 },
+export interface GunSfx {
+  src: string;
+  rate: number;
+  vol: number;
+  /** Shelf gains (dB) that set the weapon's own weight and bite. */
+  low?: number;
+  high?: number;
+}
+export const GUN_SFX: Record<string, GunSfx> = {
+  m13: { src: 'ar15', rate: 1, vol: 1, high: 1 },
+  kr47: { src: 'ak47', rate: 0.97, vol: 1, low: 3 },
+  grau: { src: 'savage', rate: 1.12, vol: 0.95, low: -2, high: 2 },
   raptor: { src: 'sks', rate: 1.06, vol: 0.95 },
   viper: { src: 'm45', rate: 1, vol: 0.9 },
-  striker: { src: 'ppsh', rate: 1, vol: 0.9 },
-  fennec: { src: 'm45', rate: 1.14, vol: 0.85 },
-  carbine: { src: 'ppq', rate: 0.86, vol: 0.95 },
-  holger: { src: 'ak47', rate: 0.86, vol: 1.05 },
+  striker: { src: 'm1911', rate: 1.06, vol: 0.85, low: 2, high: -2 },
+  fennec: { src: 'ppsh', rate: 1.1, vol: 0.85, high: 2 },
+  carbine: { src: 'ppq', rate: 0.84, vol: 0.95, low: 3 },
+  holger: { src: 'marlin', rate: 1.05, vol: 1, low: 3, high: -1 },
   r725: { src: 'nova', rate: 1, vol: 1.1 },
   origin: { src: 'daly', rate: 1, vol: 1.05 },
-  hdr: { src: 'tikka', rate: 0.82, vol: 1.15 },
+  hdr: { src: 'tikka', rate: 0.82, vol: 1.15, low: 4 },
   kar: { src: 'mosin', rate: 1, vol: 1.1 },
   ebr: { src: 'm1917', rate: 1, vol: 1.05 },
   x9: { src: 'ppq', rate: 1, vol: 0.85 },
-  deagle: { src: 'm1911', rate: 0.88, vol: 1 },
+  deagle: { src: 'm1911', rate: 0.8, vol: 1.05, low: 5 },
   magnum: { src: 'sw642', rate: 0.9, vol: 1 },
   sawed: { src: 'model12', rate: 0.95, vol: 1.1 },
   // Killstreak guns.
@@ -45,7 +69,19 @@ export class FpsAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
-  private verb: ConvolverNode | null = null;
+  /** Everything in the world (guns, steps, blasts) goes through here, so a close blast can dull it for a moment. */
+  private world: BiquadFilterNode | null = null;
+  /** The two spaces the listener can be in: open air (a long, thin slap) and a room (short, dense). */
+  private air: GainNode | null = null;
+  private room: GainNode | null = null;
+  private indoors = 0;
+  private foleyVoices = 0;
+  private foley = new Map<Bank, Array<[number, number]>>();
+  private lastTake = new Map<Bank, number>();
+  /** Reload sounds still to come, per player, so a cancelled reload goes quiet. */
+  private pending = new Map<string, AudioScheduledSourceNode[]>();
+  private lastOwn: GainNode | null = null;
+  private lastCasing = 0;
   /** Reverb send shared by every sound (one gain per sound instead of one per burst). */
   private verbIn: GainNode | null = null;
   private heli: { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode } | null = null;
@@ -77,17 +113,17 @@ export class FpsAudio {
     this.noise = c.createBuffer(1, len, c.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    // Short room reverb for gun tails.
-    const ir = c.createBuffer(2, c.sampleRate * 1.6, c.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const x = ir.getChannelData(ch);
-      for (let i = 0; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / x.length, 3.2);
-    }
-    this.verb = c.createConvolver();
-    this.verb.buffer = ir;
+    this.world = c.createBiquadFilter();
+    this.world.type = 'lowpass';
+    this.world.frequency.value = 20000;
+    this.world.Q.value = 0.3;
+    this.world.connect(this.master);
     this.verbIn = c.createGain();
     this.verbIn.gain.value = 0.25;
-    this.verbIn.connect(this.verb).connect(this.master);
+    this.air = this.space(1.9, 2.6, 0.045, 2600);
+    this.room = this.space(0.55, 2.2, 0.004, 5200);
+    this.room.gain.value = 0;
+    void this.loadFoley();
     void this.loadGuns();
     // The first utterance initialises the speech engine (can stall a frame): do it now, silently, at menu time.
     if (typeof speechSynthesis !== 'undefined') {
@@ -101,28 +137,131 @@ export class FpsAudio {
     }
   }
 
+  /** One reverb space: decaying noise with a pre-delay and a tone, fed by the shared send. */
+  private space(sec: number, decay: number, pre: number, tone: number): GainNode {
+    const c = this.ctx!;
+    const ir = c.createBuffer(2, Math.ceil(c.sampleRate * sec), c.sampleRate);
+    const skip = Math.floor(pre * c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const x = ir.getChannelData(ch);
+      for (let i = skip; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / x.length, decay);
+    }
+    const conv = c.createConvolver();
+    conv.buffer = ir;
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = tone;
+    const g = c.createGain();
+    this.verbIn!.connect(conv).connect(lp).connect(g).connect(this.world!);
+    return g;
+  }
+
+  /** Is the listener under a roof? Crossfades between the open-air and the room tail. */
+  setIndoors(k: number): void {
+    if (!this.ctx || !this.air || !this.room || Math.abs(k - this.indoors) < 0.02) return;
+    this.indoors = k;
+    this.air.gain.setTargetAtTime(1 - 0.85 * k, this.ctx.currentTime, 0.15);
+    this.room.gain.setTargetAtTime(1.3 * k, this.ctx.currentTime, 0.15);
+  }
+
+  /** A blast right next to you: the world goes dull, then comes back. */
+  private deafen(k: number): void {
+    if (!this.ctx || !this.world) return;
+    const t = this.ctx.currentTime;
+    const f = this.world.frequency;
+    f.cancelScheduledValues(t);
+    f.setValueAtTime(Math.max(700, 20000 * Math.pow(1 - k, 3)), t);
+    f.exponentialRampToValueAtTime(20000, t + 0.4 + k * 1.6);
+  }
+
   setVolume(v: number): void {
     this.volume = v;
     if (this.master) this.master.gain.value = v;
   }
 
-  /** One output per sound: a panner into the master (+ an optional reverb send). Every part of the sound connects here. */
-  private out(pan: number, verb = 0): AudioNode | null {
+  /** One output per sound: direction, obstruction and an optional reverb send. Every part of the sound connects here. */
+  private out(pan: Pan, verb = 0): AudioNode | null {
     const c = this.ctx;
-    if (!c || !this.master) return null;
-    if (!pan && !verb) return this.master;
+    if (!c || !this.world) return null;
+    const side = typeof pan === 'number' ? pan : pan.pan;
+    const muffle = typeof pan === 'number' ? 0 : pan.muffle;
+    if (!side && !verb && !muffle) return this.world;
     const p = c.createStereoPanner();
-    p.pan.value = Math.max(-1, Math.min(1, pan));
-    p.connect(this.master);
+    // Not hard left / right: both ears hear everything a little.
+    p.pan.value = Math.max(-1, Math.min(1, side)) * 0.85;
+    p.connect(this.world);
     if (verb && this.verbIn) {
       const vg = c.createGain();
       vg.gain.value = verb;
       p.connect(vg).connect(this.verbIn);
     }
-    return p;
+    if (muffle < 0.03) return p;
+    const f = c.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 16000 * Math.pow(0.055, muffle);
+    const g = c.createGain();
+    g.gain.value = 1 - 0.45 * muffle;
+    f.connect(g).connect(p);
+    return f;
   }
 
-  private burst(dur: number, freq: number, q: number, vol: number, type: BiquadFilterType, delay = 0, sweep = 0, dest: AudioNode | null = this.master): void {
+  /** Play a recorded take from a bank. False if the bank isn't there (the caller falls back to synthesis). */
+  private take(bank: Bank, vol: number, dest: AudioNode | null, opt: { rate?: number; delay?: number; owner?: string; lowpass?: number } = {}): boolean {
+    const c = this.ctx;
+    const buf = this.samples.get(`f:${bank}`);
+    const cuts = this.foley.get(bank);
+    if (!c || !dest || !buf || !cuts?.length) return false;
+    if (!opt.owner && this.foleyVoices >= MAX_FOLEY_VOICES) return true;
+    // Never the same take twice running.
+    let i = Math.floor(Math.random() * cuts.length);
+    if (cuts.length > 1 && i === this.lastTake.get(bank)) i = (i + 1) % cuts.length;
+    this.lastTake.set(bank, i);
+    const [at, dur] = cuts[i]!;
+    const s = c.createBufferSource();
+    s.buffer = buf;
+    s.playbackRate.value = (opt.rate ?? 1) * (0.96 + Math.random() * 0.08);
+    const g = c.createGain();
+    g.gain.value = vol;
+    if (opt.lowpass) {
+      const f = c.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = opt.lowpass;
+      s.connect(f).connect(g).connect(dest);
+    } else s.connect(g).connect(dest);
+    s.start(c.currentTime + (opt.delay ?? 0), at, dur);
+    this.foleyVoices++;
+    const list = opt.owner ? (this.pending.get(opt.owner) ?? []) : null;
+    if (list) {
+      list.push(s);
+      this.pending.set(opt.owner!, list);
+    }
+    s.onended = () => {
+      this.foleyVoices--;
+      if (list) list.splice(list.indexOf(s), 1);
+    };
+    return true;
+  }
+
+  private async loadFoley(): Promise<void> {
+    const c = this.ctx!;
+    try {
+      const r = await fetch('/assets/fps/foley/foley.json');
+      if (!r.ok) return;
+      const index = (await r.json()) as Record<Bank, Array<[number, number]>>;
+      await Promise.all(
+        FOLEY.map(async (b) => {
+          const a = await fetch(`/assets/fps/foley/${b}.m4a`);
+          if (!a.ok) return;
+          this.samples.set(`f:${b}`, await c.decodeAudioData(await a.arrayBuffer()));
+          this.foley.set(b, index[b]);
+        }),
+      );
+    } catch {
+      /* every caller has a synthesised fallback */
+    }
+  }
+
+  private burst(dur: number, freq: number, q: number, vol: number, type: BiquadFilterType, delay = 0, sweep = 0, dest: AudioNode | null = this.world): void {
     const c = this.ctx;
     if (!c || !dest || !this.noise) return;
     const t = c.currentTime + delay;
@@ -141,7 +280,7 @@ export class FpsAudio {
     s.stop(t + dur + 0.05);
   }
 
-  private tone(f: number, dur: number, type: OscillatorType, vol: number, slide = 1, delay = 0, dest: AudioNode | null = this.master): void {
+  private tone(f: number, dur: number, type: OscillatorType, vol: number, slide = 1, delay = 0, dest: AudioNode | null = this.world): void {
     const c = this.ctx;
     if (!c || !dest) return;
     const t = c.currentTime + delay;
@@ -178,7 +317,7 @@ export class FpsAudio {
   }
 
   /** A gunshot from `weapon`. `dist` in metres (0 = you), `pan` −1..1. */
-  shot(weapon: string, cls: WeaponClass, suppressed: boolean, dist = 0, pan = 0): void {
+  shot(weapon: string, cls: WeaponClass, suppressed: boolean, dist = 0, pan: Pan = 0): void {
     const c = this.ctx;
     if (dist > SHOT_CULL || !c) return;
     const def = GUN_SFX[weapon];
@@ -190,7 +329,7 @@ export class FpsAudio {
     const t = c.currentTime;
     const s = c.createBufferSource();
     s.buffer = buf;
-    s.playbackRate.value = def.rate * (0.97 + Math.random() * 0.06);
+    s.playbackRate.value = def.rate * (0.985 + Math.random() * 0.03);
     const f = c.createBiquadFilter();
     f.type = 'lowpass';
     // Distance eats the crack; a suppressor eats most of everything.
@@ -200,7 +339,21 @@ export class FpsAudio {
     g.gain.value = def.vol * near * (suppressed ? 0.3 : own ? 0.85 : 0.9);
     const o = this.out(pan, suppressed ? 0.1 : own ? 0.3 : 0.55);
     if (!o) return;
-    s.connect(f).connect(g).connect(o);
+    let head: AudioNode = s.connect(f);
+    for (const [type, freq, db] of [['lowshelf', 180, def.low], ['highshelf', 3200, def.high]] as const) {
+      if (!db || dist > 40) continue;
+      const e = c.createBiquadFilter();
+      e.type = type;
+      e.frequency.value = freq;
+      e.gain.value = db;
+      head = head.connect(e);
+    }
+    head.connect(g).connect(o);
+    if (own) {
+      // Automatic fire: each new shot takes over from the last one's tail, so bursts stay crisp.
+      if (this.lastOwn) this.lastOwn.gain.setTargetAtTime(this.lastOwn.gain.value * 0.3, t, 0.03);
+      this.lastOwn = g;
+    }
     s.start(t);
     this.shotVoices++;
     s.onended = () => this.shotVoices--;
@@ -210,7 +363,7 @@ export class FpsAudio {
   }
 
   /** Fallback (before the recordings have loaded): crack, body, boom, tail. */
-  private synthShot(cls: WeaponClass, suppressed: boolean, dist: number, pan: number): void {
+  private synthShot(cls: WeaponClass, suppressed: boolean, dist: number, pan: Pan): void {
     const near = Math.max(0.04, 1 / (1 + dist * 0.06));
     if (suppressed) {
       if (dist > 30) return;
@@ -228,41 +381,80 @@ export class FpsAudio {
     if (cls === 'sniper') this.burst(0.9, 500, 0.5, 0.35 * near, 'lowpass', 0.05, 0.3, o);
   }
 
-  /** Reload foley per weapon class: mag out, mag in, then bolt / slide / pump. `t` = reload length. */
-  reload(cls: WeaponClass, t: number): void {
-    if (cls === 'shotgun') {
-      const shells = Math.max(2, Math.min(6, Math.round(t / 0.5)));
-      for (let i = 0; i < shells; i++) this.click(0.3 + (i * (t - 0.7)) / shells, 1500, 0.2, 'shell');
-      this.click(t - 0.2, 500, 0.35);
-      this.click(t - 0.08, 800, 0.35);
-      return;
+  /**
+   * Reload foley, timed to the animation's own cues (`cues` = fractions of the reload: mag out, mag in, action).
+   * `id` = whose reload, so `stopReload` can cut it short; `dry` = the action has to be worked at the end.
+   */
+  reload(cls: WeaponClass, t: number, opt: { kind?: ReloadKind; dry?: boolean; id?: string; dist?: number; pan?: Pan; cues?: { out: number; in: number; rack: number } } = {}): void {
+    const { kind = cls === 'shotgun' ? 'pump' : 'mag', dry = true, id = 'me', dist = 0, pan = 0, cues = { out: 0.2, in: 0.62, rack: 0.79 } } = opt;
+    if (dist > 16) return;
+    this.stopReload(id);
+    const o = this.out(pan, 0.12);
+    const v = dist > 1 ? 0.5 / (1 + dist * 0.22) : 0.62;
+    const at = (bank: Bank, k: number, vol: number, rate = 1): void => {
+      if (!this.take(bank, v * vol, o, { delay: Math.max(0, k * t), owner: id, rate })) this.click(k * t, 1100 * rate, v * vol * 0.6);
+    };
+    const big = cls === 'lmg' || cls === 'sniper';
+    at('cloth', 0.02, 0.35);
+    if (kind === 'mag') {
+      const pistol = cls === 'pistol';
+      at(pistol ? 'pmagout' : 'magout', cues.out - 0.02, 0.8, big ? 0.88 : 1);
+      at('cloth', 0.36, 0.3);
+      at(pistol ? 'pmagin' : 'magin', cues.in - 0.06, 1, big ? 0.86 : cls === 'smg' ? 1.06 : 1);
+      if (dry) at(pistol ? 'slide' : big ? 'chargebig' : 'charge', cues.rack - (pistol ? 0.03 : 0.07), 0.95);
+    } else if (kind === 'pump') {
+      for (let i = 0; i < 4; i++) at('shell', 0.12 + (0.74 * (i + 0.68)) / 4, 0.85);
+      at('pump', 0.89, 1);
+    } else if (kind === 'clip') {
+      at('boltopen', 0.06, 1);
+      at('shell', 0.5, 0.9, 0.9);
+      at('magin', 0.6, 0.5, 1.15);
+      at('boltclose', 0.84, 1);
+    } else {
+      // Revolver cylinder / break-action: open, empty the cases, load, snap shut.
+      at('boltopen', 0.1, 0.8, 1.15);
+      at('casing', 0.2, 0.5);
+      at('shell', 0.46, 0.9, kind === 'revolver' ? 1.2 : 0.95);
+      at('boltclose', 0.8, 1, 0.95);
     }
-    if (cls === 'lmg') {
-      // Box mag: lid, belt rattle, lid slam.
-      this.click(0.3, 1100, 0.25);
-      for (let i = 0; i < 6; i++) this.click(t * 0.35 + i * 0.05, 2600 + i * 120, 0.08);
-      this.click(t * 0.7, 700, 0.35);
-      this.click(t * 0.9, 600, 0.35);
-      return;
-    }
-    this.click(0.15, cls === 'pistol' ? 1300 : 900);
-    this.click(t * 0.55, cls === 'pistol' ? 1600 : 1200, 0.28);
-    if (cls === 'sniper') {
-      this.click(t * 0.78, 600, 0.3);
-      this.click(t * 0.88, 900, 0.3);
-    } else if (cls === 'pistol') this.click(t * 0.85, 2000, 0.3);
-    else this.click(t * 0.85, cls === 'smg' ? 900 : 700, 0.35);
   }
-  bolt(): void {
-    this.click(0.12, 600, 0.3);
-    this.click(0.3, 900, 0.3);
+  /** The reload was cancelled (weapon swap, sprint, death): stop what hasn't sounded yet. */
+  stopReload(id = 'me'): void {
+    for (const s of [...(this.pending.get(id) ?? [])]) {
+      try {
+        s.stop();
+      } catch {
+        /* already done */
+      }
+    }
+  }
+  /** Working a bolt or pump between shots; `cycle` = the animation's length (it starts 0.2 s after the shot). */
+  bolt(cycle = 0.75, pump = false, pan: Pan = 0, dist = 0): void {
+    const o = this.out(pan, 0.1);
+    const v = 0.6 / (1 + dist * 0.2);
+    const T = cycle - 0.2;
+    if (pump) {
+      if (!this.take('pump', v, o, { delay: 0.2 + T * 0.1 })) this.click(0.3, 700, 0.3);
+    } else if (!this.take('boltopen', v, o, { delay: 0.2 + T * 0.08 })) this.click(0.25, 600, 0.3);
+    else this.take('boltclose', v, o, { delay: 0.2 + T * 0.62 });
+  }
+  /** A spent case hitting the floor, a moment after the shot. */
+  casing(surface: Surface, shell: boolean, delay = 0.45): void {
+    const c = this.ctx;
+    if (!c || surface === 'soft' || surface === 'snow' || c.currentTime - this.lastCasing < 0.09) return;
+    this.lastCasing = c.currentTime;
+    this.take('casing', surface === 'gravel' ? 0.05 : 0.12, this.out(0.35, 0.05), { delay: delay + Math.random() * 0.12, rate: shell ? 0.72 : 1.05 });
+  }
+  /** Raising a different weapon. */
+  swap(): void {
+    if (this.take('cloth', 0.35, this.world)) this.take('magin', 0.12, this.world, { delay: 0.12, rate: 1.25 });
   }
   private click(delay: number, f: number, vol = 0.25, kind: 'click' | 'shell' = 'click'): void {
     this.burst(kind === 'shell' ? 0.06 : 0.04, f, 2, vol, 'bandpass', delay);
     this.tone(f * (kind === 'shell' ? 1.2 : 1.8), 0.03, kind === 'shell' ? 'triangle' : 'square', vol * 0.25, 1, delay);
   }
   empty(): void {
-    this.click(0, 2400, 0.2);
+    if (!this.take('dry', 0.4, this.world)) this.click(0, 2400, 0.2);
   }
   /** Hit: a short dry tick. Kill: a bright two-note ding on top. */
   hitmarker(kill: boolean, head: boolean): void {
@@ -278,12 +470,14 @@ export class FpsAudio {
     this.burst(0.12, 300, 1, 0.4, 'lowpass');
   }
   /** Footstep on a surface: heel + toe (+ scuff), filtered by what's underfoot. */
-  footstep(dist: number, pan = 0, surface: Surface = 'hard'): void {
+  footstep(dist: number, pan: Pan = 0, surface: Surface = 'hard'): void {
     if (dist > 30) return;
-    const v = Math.max(0.02, 0.22 / (1 + dist * 0.25));
-    const o = this.out(pan);
+    // Someone else's steps carry a touch further than your own seem to: hearing a flank is part of the game.
+    const v = dist < 2 ? 0.16 : Math.max(0.02, 0.5 / (1 + dist * 0.24));
+    const o = this.out(pan, 0.08);
+    if (this.take(STEP[surface], v, o, { rate: 0.95, lowpass: dist > 8 ? 9000 : 0 })) return;
     const r = 0.9 + Math.random() * 0.2;
-    if (surface === 'soft') {
+    if (surface === 'soft' || surface === 'snow' || surface === 'gravel') {
       this.burst(0.09, 500 * r, 0.8, v * 0.9, 'bandpass', 0, 0.6, o);
       this.burst(0.07, 1800 * r, 0.6, v * 0.35, 'highpass', 0.05, 0, o);
     } else if (surface === 'metal') {
@@ -300,8 +494,9 @@ export class FpsAudio {
     }
   }
   /** A bullet snapping past your head. */
-  whizz(pan = 0): void {
+  whizz(pan: Pan = 0): void {
     const o = this.out(pan);
+    if (this.take('whizz', 0.5, o, { rate: 1.1 })) return;
     this.burst(0.14, 3200, 4, 0.35, 'bandpass', 0, 0.35, o);
     this.burst(0.06, 6000, 1, 0.12, 'highpass', 0, 0, o);
   }
@@ -310,48 +505,81 @@ export class FpsAudio {
     this.tone(55, 0.12, 'sine', 0.5 * vol, 0.8);
     this.tone(48, 0.14, 'sine', 0.38 * vol, 0.8, 0.22);
   }
+  /** A bullet striking something `dist` metres away. */
+  impact(mat: 'metal' | 'wood' | 'dust' | 'flesh', dist: number, pan: Pan = 0): void {
+    if (dist > 32 || this.foleyVoices > MAX_FOLEY_VOICES * 0.6) return;
+    const o = this.out(pan, 0.12);
+    const v = 0.42 / (1 + dist * 0.16);
+    if (mat === 'flesh') this.take('hitFlesh', v, o);
+    else if (mat === 'metal') {
+      this.tone(1500 + Math.random() * 900, 0.09, 'triangle', v * 0.6, 0.92, 0, o);
+      this.burst(0.05, 3400, 1.1, v * 1.4, 'bandpass', 0, 0.6, o);
+      if (Math.random() < 0.22) this.take('ricochet', v * 0.6, o);
+    } else if (mat === 'wood') {
+      this.burst(0.09, 520, 0.9, v * 2.2, 'bandpass', 0, 0.6, o);
+      this.tone(210, 0.06, 'triangle', v * 0.5, 0.7, 0, o);
+      this.burst(0.03, 2600, 1, v * 0.4, 'bandpass', 0, 0, o);
+    } else {
+      this.take('hitDirt', v, o, { rate: 1.1 });
+      this.burst(0.05, 2100, 0.8, v * 0.5, 'bandpass', 0, 0.5, o);
+      if (Math.random() < 0.06) this.take('ricochet', v * 0.4, o);
+    }
+  }
+  /** A body hitting the ground. */
+  fall(dist: number, pan: Pan = 0): void {
+    if (dist < 30) this.take('fall', 0.55 / (1 + dist * 0.14), this.out(pan, 0.1), { delay: 0.45 });
+  }
   land(): void {
+    this.take('fall', 0.16, this.world, { rate: 1.3 });
     this.burst(0.12, 180, 1, 0.35, 'lowpass');
   }
   knife(hit: boolean): void {
-    this.burst(0.16, 2500, 0.8, 0.3, 'bandpass', 0, 0.4);
-    if (hit) this.burst(0.12, 400, 1, 0.5, 'lowpass', 0.05);
+    if (!this.take('whoosh', 0.45, this.world)) this.burst(0.16, 2500, 0.8, 0.3, 'bandpass', 0, 0.4);
+    if (hit && !this.take('hitFlesh', 0.5, this.world, { delay: 0.05 })) this.burst(0.12, 400, 1, 0.5, 'lowpass', 0.05);
   }
-  explosion(dist: number, pan = 0): void {
+  explosion(dist: number, pan: Pan = 0): void {
     const v = Math.max(0.08, 1.2 / (1 + dist * 0.05));
     const o = this.out(pan, 1);
+    if (dist < 9) this.deafen(0.75 * (1 - dist / 9));
+    const far = dist > 38;
+    if (this.take(far ? 'blastFar' : 'blast', far ? Math.max(0.12, 14 / dist) * 0.9 : v * 0.85, o, { lowpass: far ? 5000 : Math.max(3500, 18000 / (1 + dist * 0.06)) })) {
+      if (!far) this.tone(52, 0.5, 'sine', v * 0.5, 0.55, 0, o);
+      return;
+    }
     this.burst(1.8, 900, 0.4, v, 'lowpass', 0, 0.08, o);
     this.tone(45, 0.9, 'sine', v, 0.5, 0, o);
     if (dist < 60) this.burst(0.25, 3000, 0.6, v * 0.4, 'highpass', 0, 0.3, o);
   }
   /** Jet fly-over: a rising roar into a falling howl, panned with the jet. */
-  jet(dist = 0, pan = 0): void {
+  jet(dist = 0, pan: Pan = 0): void {
     const v = Math.max(0.15, 0.9 / (1 + dist * 0.015));
     const o = this.out(pan, 0.4);
+    if (this.take('jet', v, o)) return;
     this.burst(1.2, 300, 0.5, v * 0.6, 'bandpass', 0, 5, o);
     this.burst(2.4, 1600, 0.4, v, 'bandpass', 0.9, 0.2, o);
     this.burst(2.2, 120, 0.6, v * 0.8, 'lowpass', 0.9, 0.5, o);
   }
   heliLoop(on: boolean, dist = 30): void {
     const c = this.ctx;
-    if (!c || !this.master || !this.noise) return;
+    if (!c || !this.world || !this.noise) return;
     if (on && !this.heli) {
       const src = c.createBufferSource();
-      src.buffer = this.noise;
+      const rotor = this.samples.get('f:heli');
+      src.buffer = rotor ?? this.noise;
       src.loop = true;
       const filter = c.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.value = 220;
+      filter.frequency.value = rotor ? 7000 : 220;
       const gain = c.createGain();
       gain.gain.value = 0;
       // Rotor chop via an LFO on the gain.
       const lfo = c.createOscillator();
       lfo.frequency.value = 11;
       const lfoG = c.createGain();
-      lfoG.gain.value = 0.15;
+      lfoG.gain.value = rotor ? 0 : 0.15;
       lfo.connect(lfoG).connect(gain.gain);
       lfo.start();
-      src.connect(filter).connect(gain).connect(this.master);
+      src.connect(filter).connect(gain).connect(this.world!);
       src.start();
       src.onended = () => lfo.stop();
       this.heli = { src, gain, filter };
@@ -363,7 +591,7 @@ export class FpsAudio {
     if (this.heli) this.heli.gain.gain.setTargetAtTime(Math.max(0.05, 0.6 / (1 + dist * 0.04)), c.currentTime, 0.2);
   }
   /** Flashbang: a sharp crack; `ring` 0..1 adds the tinnitus whine (when it got you). */
-  flashbang(dist: number, pan = 0, ring = 0): void {
+  flashbang(dist: number, pan: Pan = 0, ring = 0): void {
     const v = Math.max(0.1, 1.3 / (1 + dist * 0.06));
     const o = this.out(pan, 0.8);
     this.burst(0.35, 4000, 0.5, v, 'highpass', 0, 0.3, o);
@@ -371,7 +599,7 @@ export class FpsAudio {
     if (ring > 0) this.tone(3600, 1 + ring * 3.5, 'sine', 0.12 * ring, 1);
   }
   /** Stun grenade: a heavy thump and a muffled wobble. */
-  stunPop(dist: number, pan = 0, hit = 0): void {
+  stunPop(dist: number, pan: Pan = 0, hit = 0): void {
     const v = Math.max(0.1, 1 / (1 + dist * 0.06));
     const o = this.out(pan, 0.6);
     this.tone(70, 0.5, 'sine', v, 0.4, 0, o);
@@ -379,21 +607,21 @@ export class FpsAudio {
     if (hit > 0) this.tone(220, 1.5 + hit * 2, 'triangle', 0.08 * hit, 0.5);
   }
   /** Smoke grenade: a pop then a long hiss. */
-  smokePop(dist: number, pan = 0): void {
+  smokePop(dist: number, pan: Pan = 0): void {
     const v = Math.max(0.05, 0.6 / (1 + dist * 0.07));
     const o = this.out(pan, 0.3);
     this.burst(0.06, 1200, 1, v, 'bandpass', 0, 0, o);
     this.burst(2.2, 5000, 0.4, v * 0.5, 'highpass', 0.05, 0.6, o);
   }
   /** Molotov: glass shatter + a whoosh of fire. */
-  molotov(dist: number, pan = 0): void {
+  molotov(dist: number, pan: Pan = 0): void {
     const v = Math.max(0.05, 0.9 / (1 + dist * 0.07));
     const o = this.out(pan, 0.5);
-    for (let i = 0; i < 5; i++) this.burst(0.05, 5000 + Math.random() * 3000, 3, v * 0.4, 'bandpass', i * 0.025, 0, o);
+    if (!this.take('glass', v * 0.8, o)) for (let i = 0; i < 5; i++) this.burst(0.05, 5000 + Math.random() * 3000, 3, v * 0.4, 'bandpass', i * 0.025, 0, o);
     this.burst(1.2, 700, 0.5, v * 0.8, 'lowpass', 0.05, 2.5, o);
   }
   /** Attack dog: a gruff bark (or a snarl on a bite). */
-  bark(dist: number, pan = 0, bite = false): void {
+  bark(dist: number, pan: Pan = 0, bite = false): void {
     if (dist > 45) return;
     const v = Math.max(0.05, 0.7 / (1 + dist * 0.08));
     const o = this.out(pan, 0.3);
@@ -401,7 +629,8 @@ export class FpsAudio {
     this.burst(bite ? 0.3 : 0.12, bite ? 700 : 1100, 2, v * 0.6, 'bandpass', 0, 0.6, o);
   }
   grenadePin(): void {
-    this.click(0, 3000, 0.2);
+    if (this.take('pin', 0.4, this.world)) this.take('whoosh', 0.2, this.world, { delay: 0.18, rate: 0.8 });
+    else this.click(0, 3000, 0.2);
   }
   capture(): void {
     [523, 659, 784].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.14, 1, i * 0.1));
@@ -463,7 +692,7 @@ export class FpsAudio {
     void this.loadZombies();
   }
 
-  private zPlay(name: string, dist: number, pan: number, vol = 1, rate = 1, verb = 0.25): void {
+  private zPlay(name: string, dist: number, pan: Pan, vol = 1, rate = 1, verb = 0.25): void {
     const c = this.ctx;
     const buf = this.samples.get(`z:${name}`);
     if (!c || !buf || dist > 45) return;
@@ -481,19 +710,19 @@ export class FpsAudio {
     s.start();
   }
 
-  zGroan(dist: number, pan: number, dog: boolean): void {
+  zGroan(dist: number, pan: Pan, dog: boolean): void {
     if (dog) this.zPlay(`dog${1 + Math.floor(Math.random() * 3)}`, dist, pan, 0.8, 0.9 + Math.random() * 0.2);
     else this.zPlay(`groan${1 + Math.floor(Math.random() * 8)}`, dist, pan, 0.75, 0.82 + Math.random() * 0.3);
   }
-  zSwing(dist: number, pan: number, dog: boolean): void {
+  zSwing(dist: number, pan: Pan, dog: boolean): void {
     if (dog) this.bark(dist, pan, true);
     else this.zPlay('attack', dist, pan, 0.6, 1.1 + Math.random() * 0.25);
   }
-  zBoard(dist: number, pan: number, add: boolean): void {
+  zBoard(dist: number, pan: Pan, add: boolean): void {
     if (add) this.zPlay(`hammer${1 + Math.floor(Math.random() * 3)}`, dist, pan, 0.9, 0.95 + Math.random() * 0.1, 0.1);
     else this.zPlay(`board${1 + Math.floor(Math.random() * 3)}`, dist, pan, 0.9, 0.9 + Math.random() * 0.2);
   }
-  zBox(dist: number, pan: number): void {
+  zBox(dist: number, pan: Pan): void {
     this.zPlay('box', dist, pan, 0.8, 1, 0.3);
   }
   zHowl(): void {
@@ -536,7 +765,7 @@ export class FpsAudio {
     if (spawn) [880, 1108, 1318].forEach((f, i) => this.tone(f, 0.4, 'sine', 0.06, 1, i * 0.07));
     else [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.35, 'triangle', 0.08, 1, i * 0.06));
   }
-  zMonkey(dist: number, pan: number): void {
+  zMonkey(dist: number, pan: Pan): void {
     const o = this.out(pan, 0.15);
     if (!o) return;
     const v = Math.max(0.05, 1 / (1 + dist * 0.1));
@@ -546,7 +775,7 @@ export class FpsAudio {
     this.burst(1.4, 80, 0.7, 0.9, 'lowpass', 0, 0.4);
     this.burst(0.5, 1800, 1, 0.3, 'bandpass', 0, 0.2);
   }
-  zRay(dist: number, pan: number): void {
+  zRay(dist: number, pan: Pan): void {
     const o = this.out(pan, 0.2);
     if (!o) return;
     this.tone(1800, 0.25, 'sawtooth', 0.08 * Math.max(0.1, 1 / (1 + dist * 0.08)), 0.25, 0, o);

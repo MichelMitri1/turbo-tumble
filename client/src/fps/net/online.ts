@@ -129,6 +129,8 @@ export class OnlineSession implements Session {
   private batch: FpInput[] = [];
   /** Snapshots and event batches, in arrival order (a mid-match join renumbers the roster between them). */
   private inbox: Array<{ snap: FpSnap } | { events: GameEvent[] }> = [];
+  private readonly onSnap = (snap: FpSnap): void => void this.inbox.push({ snap });
+  private readonly onEvents = (events: GameEvent[]): void => void this.inbox.push({ events });
   private serverEvents: GameEvent[] = [];
   private overSeen = false;
   private buffers = new Map<string, Sample[]>();
@@ -162,8 +164,8 @@ export class OnlineSession implements Session {
       this.game.soldiers[i] = this.me;
     }
     this.delay = begin.lan ? 0.05 : 0.1;
-    net.onSnap = (snap) => this.inbox.push({ snap });
-    net.onEvents = (events) => this.inbox.push({ events });
+    net.onSnap = this.onSnap;
+    net.onEvents = this.onEvents;
   }
 
   /** Server time we render other players at. */
@@ -227,6 +229,8 @@ export class OnlineSession implements Session {
       if (e.k === 'over') {
         if (this.overSeen) continue;
         this.overSeen = true;
+        // The mirror never ends its own match: the server's result is the result.
+        this.game.winner = e.winner;
       }
       if (e.k === 'shot') {
         if (e.by === this.meId) continue;
@@ -476,7 +480,8 @@ export class OnlineSession implements Session {
   }
 
   dispose(): void {
-    this.net.onSnap = null;
-    this.net.onEvents = null;
+    // After a reconnect (or a rematch) the next session is already listening before this one is torn down.
+    if (this.net.onSnap === this.onSnap) this.net.onSnap = null;
+    if (this.net.onEvents === this.onEvents) this.net.onEvents = null;
   }
 }

@@ -340,3 +340,113 @@ html, body { margin: 0; height: 100%; overflow: hidden; color: var(--cream); fon
   .jk-row input { padding-block: 7px; }
   .jk-mode-note { min-height: 0; }
 }
+
+/* ---------- phones ---------- */
+.jk-topbar { padding-top: max(10px, env(safe-area-inset-top)); padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+@media (any-pointer: coarse) {
+  .jk-topbar .jk-chip { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .jk-actions .jk-btn { min-height: 46px; }
+  /* No hover lifts on touch: a tapped card would stay raised. */
+  .jk-hand .jk-card.ok:hover, .jk-hand .jk-card.burnable:hover { transform: none; }
+}
+@media (any-pointer: coarse) and (orientation: portrait) {
+  .jk-me { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+}
+
+/* Phone on its side: three columns, the board gets the full height. */
+body.jk-pl {
+  --lcol: clamp(146px, 21vw, 186px);
+  --rcol: clamp(246px, 35vw, 330px);
+  /* Five cards overlapping (each shows 62%) fill the right column. */
+  --cw: max(48px, min(76px, 20vh, calc((var(--rcol) - 26px) / 3.6)));
+}
+body.jk-pl .jk-topbar { padding-top: max(8px, env(safe-area-inset-top)); }
+body.jk-pl .jk-wide { display: none; }
+body.jk-pl .jk-scorebar { left: auto; right: max(10px, env(safe-area-inset-right)); top: calc(max(8px, env(safe-area-inset-top)) + 52px); transform: none; padding: 3px 8px; gap: 6px; max-width: calc(var(--rcol) - 8px); }
+body.jk-pl .jk-team__name { display: none; }
+body.jk-pl .jk-team b { font-size: 18px; }
+body.jk-pl .jk-handinfo { font-size: 10px; white-space: nowrap; margin-left: 2px; padding-left: 8px; }
+
+body.jk-pl .jk-plates.col { inset: auto; left: max(8px, env(safe-area-inset-left)); top: calc(max(8px, env(safe-area-inset-top)) + 54px); width: var(--lcol); display: flex; flex-direction: column; gap: 6px; }
+body.jk-pl .jk-plates.col .jk-plate { position: relative; width: auto; padding: 5px 7px; border-radius: 12px; border-width: 2px; }
+body.jk-pl .jk-plates.col .jk-plate.turn { transform: none; }
+body.jk-pl .jk-plates.col .jk-plate.turn::before { left: auto; right: -17px; font-size: 14px; }
+body.jk-pl .jk-plates.col .jk-plate__top .jk-av { width: 24px; height: 24px; font-size: 13px; border-width: 2px; }
+body.jk-pl .jk-plates.col .jk-plate__id b { font-size: 12.5px; }
+body.jk-pl .jk-plates.col .jk-plate__id small { font-size: 8.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.jk-pl .jk-plates.col .jk-plate__row { margin-top: 2px; }
+body.jk-pl .jk-plates.col .jk-dot { width: 9px; height: 9px; border-width: 1.5px; }
+body.jk-pl .jk-plates.col .jk-plate__fan { height: 18px; padding-right: 13px; }
+body.jk-pl .jk-plates.col .jk-plate__fan i { width: 10px; height: 15px; margin-left: -5px; }
+body.jk-pl .jk-plates.col .jk-plate__fan b { font-size: 13px; }
+body.jk-pl .jk-plates.col .jk-plate__done { font-size: 8.5px; }
+
+body.jk-pl .jk-ticker { left: max(8px, env(safe-area-inset-left)); width: var(--lcol); bottom: auto; flex-direction: column; max-height: calc(100dvh - 12px); overflow: hidden; }
+body.jk-pl .jk-tick { font-size: 11px; padding: 3px 7px; }
+body.jk-pl .jk-tick:nth-child(n + 4) { display: none; }
+
+body.jk-pl .jk-me {
+  left: auto; right: 0; top: calc(max(8px, env(safe-area-inset-top)) + 92px); bottom: 0; width: calc(var(--rcol) + env(safe-area-inset-right));
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 4px;
+  padding: 0 max(8px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) 8px;
+  background: linear-gradient(90deg, transparent, rgba(6, 5, 4, 0.5) 30%);
+}
+body.jk-pl .jk-me__info { order: 0; align-self: center; justify-self: auto; padding: 3px 10px; margin: 0; border-width: 2px; }
+body.jk-pl .jk-me__info .jk-av { width: 24px; height: 24px; font-size: 13px; }
+body.jk-pl .jk-me__id { flex-direction: row; align-items: center; gap: 8px; }
+body.jk-pl .jk-clock { font-size: 18px; }
+body.jk-pl .jk-me__side { order: 1; align-items: center; margin: 0; gap: 4px; }
+body.jk-pl .jk-hint { text-align: center; max-width: none; font-size: 12.5px; min-height: 0; line-height: 1.2; }
+body.jk-pl .jk-actions { justify-content: center; gap: 6px; }
+body.jk-pl .jk-actions:empty { display: none; }
+body.jk-pl .jk-btn { font-size: 15px; padding: 6px 12px; }
+body.jk-pl .jk-btn--go .jk-display { font-size: 18px; }
+/* The 7-split prompt floats over the board's edge, next to the hand. */
+body.jk-pl .jk-split { position: absolute; right: calc(100% + 8px); bottom: 0; width: max-content; max-width: 46vw; padding: 4px 10px; gap: 8px; z-index: 3; }
+body.jk-pl .jk-split__eq { font-size: 20px; }
+body.jk-pl .jk-hand { order: 2; min-width: 0; height: calc(var(--cw) * 1.455 + 34px); padding: 18px 0 16px; }
+body.jk-pl .jk-slot { margin: 0 calc(var(--cw) * -0.19); }
+body.jk-pl .jk-slot.sel { transform: translateY(-14px) scale(1.06); }
+body.jk-pl .jk-card kbd { display: none; }
+@media (any-pointer: coarse) { .jk-topbar .jk-chip { gap: 0.3em; } }
+
+/* Menu on a phone on its side: two-column panel so PLAY is on screen without scrolling. */
+@media (any-pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+  .jk-menu { padding-top: calc(max(8px, env(safe-area-inset-top)) + 54px); }
+  .jk-menu .jk-logo { flex-basis: 30%; min-width: 180px; }
+  .jk-menu .jk-wordmark .jk-display { font-size: clamp(40px, 6.4vw, 64px); }
+  .jk-logo-marble { width: 26px; height: 26px; }
+  .jk-tag { font-size: 12px; }
+  .jk-menu > .jk-panel {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; align-content: start;
+    width: min(560px, 64%); max-height: calc(100dvh - max(8px, env(safe-area-inset-top)) - 62px); padding: 10px 12px;
+  }
+  .jk-menu > .jk-panel > * { grid-column: 1 / -1; min-width: 0; }
+  .jk-menu .jk-row > label { flex-basis: 64px; font-size: 10.5px; }
+  .jk-menu .jk-row input { padding: 6px 10px; font-size: 15px; }
+  .jk-menu .jk-avatars { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 2px 0; -webkit-mask-image: linear-gradient(90deg, #000 86%, transparent); mask-image: linear-gradient(90deg, #000 86%, transparent); }
+  .jk-menu .jk-avatars::-webkit-scrollbar { display: none; }
+  .jk-menu .jk-avatars button { flex: none; }
+  .jk-menu .jk-avatars .jk-av { width: 34px; height: 34px; font-size: 18px; }
+  /* Teams and Rules share a line, label above. */
+  .jk-menu > .jk-panel > .jk-row:nth-child(3), .jk-menu > .jk-panel > .jk-row:nth-child(4) { grid-column: auto; flex-direction: column; align-items: stretch; gap: 2px; }
+  .jk-menu > .jk-panel > .jk-row:nth-child(3) > label, .jk-menu > .jk-panel > .jk-row:nth-child(4) > label { flex-basis: auto; }
+  .jk-menu .jk-seg { padding: 3px; }
+  .jk-menu .jk-seg button { padding: 4px; }
+  .jk-menu .jk-seg button small { display: none; }
+  .jk-menu .jk-mode-note { display: none; }
+  #m-play, #m-online { grid-column: auto; min-height: 48px; padding: 6px 10px; align-items: center; }
+  #m-play .jk-display { font-size: 19px; }
+  #m-online { font-size: 15px; }
+  #m-online small { display: none; }
+}
+/* Upright phones: keep the score bar and opponents clear of the 44px top buttons. */
+@media (any-pointer: coarse) and (max-width: 760px) {
+  .jk-scorebar { top: calc(max(10px, env(safe-area-inset-top)) + 50px); }
+  .jk-plates.row { top: calc(max(10px, env(safe-area-inset-top)) + 96px); }
+}
+body.jk-pl .jk-scorebar { gap: 4px; padding: 3px 7px; }
+body.jk-pl .jk-team b { font-size: 16px; }
+body.jk-pl .jk-team b small { font-size: 11px; }
+body.jk-pl .jk-vs { font-size: 12px; }
+body.jk-pl .jk-handinfo { font-size: 9.5px; padding-left: 6px; }

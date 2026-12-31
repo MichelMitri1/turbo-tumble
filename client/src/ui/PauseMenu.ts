@@ -48,10 +48,10 @@ export class PauseMenu {
     if (open) this.setFocus(0);
   }
 
-  /** Online races can't pause or restart: the panel becomes a menu over the live race. */
-  setOnline(online: boolean): void {
+  /** Online races can't pause: the panel becomes a menu over the live race. Only the host can restart it. */
+  setOnline(online: boolean, host = false): void {
     this.title.textContent = online ? 'MENU' : 'PAUSED';
-    this.buttons[2]!.style.display = online ? 'none' : '';
+    this.buttons[2]!.style.display = online && !host ? 'none' : '';
     this.buttons[3]!.textContent = online ? 'Leave Room' : 'Quit to Menu';
   }
 

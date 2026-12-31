@@ -1,8 +1,12 @@
 /**
- * The garage. Every car is an original design: one hero model (the CC0/CC-BY concept car) and
- * the rest generated from body-shape curves. Coordinates (car local, metres): x right, y up,
- * −z forward; ground at y = 0, the middle of the wheelbase at z = 0.
+ * The garage: 46 real cars (realcars.ts, written from the tables in tools/blender/real) and seven
+ * original ones, described here. The body curves are the single source of truth: the physics
+ * lattice is built from them and so are the Blender models (tools/blender/crumple_cars.py reads
+ * the original seven through tools/crumple-export-specs.ts). Coordinates (car local, metres):
+ * x right, y up, −z forward; ground at y = 0, the middle of the wheelbase at z = 0.
  */
+import { REAL_CARS } from './realcars';
+
 export type Pt = [number, number];
 
 export interface ShapeParams {
@@ -26,13 +30,30 @@ export interface ShapeParams {
   bed?: number;
 }
 
+/** Menu groups, in order. */
+export const GROUPS = { super: 'Supercars', hyper: 'Hypercars', sport: 'Sports cars', roomy: 'Saloons, SUVs, trucks', icon: 'Icons', own: 'Originals' } as const;
+export type Group = keyof typeof GROUPS;
+
+export interface EngineSpec {
+  torque: number;
+  peakRpm: number;
+  redline: number;
+  idle: number;
+  inertia: number;
+  sound: string;
+  /** Electric motors: full torque from standstill, held to this power (W). No clutch, no idle. */
+  power?: number;
+}
+
 export interface CarSpec {
   id: string;
   name: string;
+  /** Maker and menu group; the original seven leave these out. */
+  make?: string;
+  group?: Group;
   klass: string;
   blurb: string;
-  visual: 'concept' | 'proc';
-  shape?: ShapeParams;
+  shape: ShapeParams;
   paints: string[];
   mass: number;
   frontAxle: number;
@@ -40,12 +61,14 @@ export interface CarSpec {
   track: number;
   wheelR: number;
   wheelW: number;
+  /** Rear tire width as a multiple of the front. */
+  rearW?: number;
   /** Spring rate (N/m) and damping (N·s/m) front / rear, bump-stop travel (m). */
   spring: [number, number];
   damp: [number, number];
   travel: number;
   arb: [number, number];
-  engine: { torque: number; peakRpm: number; redline: number; idle: number; inertia: number; sound: string; pitch: number };
+  engine: EngineSpec;
   gears: number[];
   final: number;
   reverse: number;
@@ -54,21 +77,45 @@ export interface CarSpec {
   brakeBias: number;
   steerLock: number;
   grip: number;
+  /** Cornering grip as a multiple of what road tires really give, so the cars turn eagerly. Braking and launching stay real. */
+  bite: number;
+  /** Rear tire grip relative to the front: above 1 the car pushes wide before it swings round. */
+  rearGrip: number;
+  /** Governed top speed (km/h). */
+  vmax: number;
   cdA: number;
   /** Crumple strength multiplier (1 = family car). */
   strength: number;
   /** Fraction of the mass ahead of the cabin (engine). */
   engineFront: number;
+  /** Share of the weight on the front wheels. */
+  frontShare: number;
+  /** Yaw inertia as a multiple of mass × (centre to front axle) × (centre to rear axle); road cars are near 1. */
+  yawInertia: number;
+  /** How firmly the steering help answers a turn that is too slow or too fast (share of front grip per share of error). */
+  poise: number;
   rimStyle: number;
 }
 
-export const CARS: CarSpec[] = [
+const ORIGINALS: CarSpec[] = [
   {
     id: 'aurelia',
-    name: 'Aurelia GT Concept',
+    name: 'Aurelia GT',
     klass: 'Grand tourer',
-    blurb: 'Mid-front V8 grand tourer with a full interior and clear-coat paint. The hero car.',
-    visual: 'concept',
+    blurb: 'Long-hood V8 grand tourer. Fast, planted and forgiving until you get greedy with the throttle.',
+    shape: {
+      zF: -2.32,
+      zR: 2.3,
+      halfW: 0.965,
+      roofHalfW: 0.61,
+      top: [[-2.32, 0.42], [-2.24, 0.62], [-1.9, 0.75], [-1.3, 0.84], [-0.6, 0.9], [-0.42, 0.92], [0.34, 1.27], [0.72, 1.29], [1.68, 0.98], [2.16, 0.93], [2.3, 0.72]],
+      belt: [[-2.32, 0.4], [-2.24, 0.6], [-1.7, 0.75], [-0.42, 0.87], [0.7, 0.92], [1.68, 0.95], [2.16, 0.91], [2.3, 0.7]],
+      bottom: [[-2.32, 0.24], [-1.95, 0.13], [-1.4, 0.125], [1.4, 0.125], [1.95, 0.16], [2.3, 0.32]],
+      cabin: [-0.42, 0.34, 0.72, 1.68],
+      pillars: [],
+      noseRound: 0.5,
+      tailRound: 0.4,
+    },
     paints: ['#8e0f1c', '#e8e6df', '#2b2e33', '#0f3d7a', '#1f6b3a', '#c99a2e'],
     mass: 1480,
     frontAxle: -1.4,
@@ -79,8 +126,8 @@ export const CARS: CarSpec[] = [
     spring: [62000, 68000],
     damp: [4200, 4400],
     travel: 0.11,
-    arb: [26000, 16000],
-    engine: { torque: 560, peakRpm: 4800, redline: 7200, idle: 850, inertia: 0.22, sound: 'svr-v8', pitch: 1 },
+    arb: [24000, 13000],
+    engine: { torque: 560, peakRpm: 4800, redline: 7200, idle: 850, inertia: 0.22, sound: 'v8gt' },
     gears: [3.36, 2.1, 1.48, 1.14, 0.9, 0.74],
     final: 3.45,
     reverse: 3.2,
@@ -88,10 +135,16 @@ export const CARS: CarSpec[] = [
     brake: 2600,
     brakeBias: 0.62,
     steerLock: 32,
-    grip: 1.08,
-    cdA: 0.62,
+    grip: 1.1,
+    bite: 2.55,
+    rearGrip: 1.07,
+    vmax: 300,
+    cdA: 0.68,
     strength: 1.15,
     engineFront: 0.55,
+    frontShare: 0.53,
+    yawInertia: 0.96,
+    poise: 1.2,
     rimStyle: 0,
   },
   {
@@ -99,7 +152,6 @@ export const CARS: CarSpec[] = [
     name: 'Covet Meridian',
     klass: 'Family sedan',
     blurb: 'Four-door front-drive sedan. Soft springs, honest brakes, crumples like a real one.',
-    visual: 'proc',
     shape: {
       zF: -2.38,
       zR: 2.35,
@@ -123,8 +175,8 @@ export const CARS: CarSpec[] = [
     spring: [42000, 46000],
     damp: [3300, 3500],
     travel: 0.13,
-    arb: [16000, 7000],
-    engine: { torque: 245, peakRpm: 4200, redline: 6500, idle: 750, inertia: 0.17, sound: 'gt3-flat6', pitch: 0.82 },
+    arb: [13000, 6000],
+    engine: { torque: 215, peakRpm: 4200, redline: 6500, idle: 750, inertia: 0.17, sound: 'i4' },
     gears: [3.6, 2.08, 1.36, 1.03, 0.84, 0.69],
     final: 4.06,
     reverse: 3.4,
@@ -132,10 +184,16 @@ export const CARS: CarSpec[] = [
     brake: 2000,
     brakeBias: 0.66,
     steerLock: 36,
-    grip: 0.98,
-    cdA: 0.66,
+    grip: 1.0,
+    bite: 2.45,
+    rearGrip: 1.06,
+    vmax: 225,
+    cdA: 0.68,
     strength: 1,
     engineFront: 0.6,
+    frontShare: 0.635,
+    yawInertia: 1.086,
+    poise: 1.1,
     rimStyle: 1,
   },
   {
@@ -143,7 +201,6 @@ export const CARS: CarSpec[] = [
     name: 'Ibex Kestrel',
     klass: 'Hot hatch',
     blurb: 'Short, light and eager. Turbo four, tight diff, lift-off oversteer included.',
-    visual: 'proc',
     shape: {
       zF: -2.05,
       zR: 2.0,
@@ -167,8 +224,8 @@ export const CARS: CarSpec[] = [
     spring: [48000, 44000],
     damp: [3400, 3300],
     travel: 0.11,
-    arb: [20000, 14000],
-    engine: { torque: 330, peakRpm: 3600, redline: 6800, idle: 800, inertia: 0.13, sound: 'lfa-v10', pitch: 0.78 },
+    arb: [15000, 15000],
+    engine: { torque: 300, peakRpm: 3600, redline: 6800, idle: 800, inertia: 0.13, sound: 'i4turbo' },
     gears: [3.3, 2.12, 1.45, 1.1, 0.88, 0.75],
     final: 3.95,
     reverse: 3.3,
@@ -176,10 +233,16 @@ export const CARS: CarSpec[] = [
     brake: 2100,
     brakeBias: 0.64,
     steerLock: 36,
-    grip: 1.04,
-    cdA: 0.62,
+    grip: 1.07,
+    bite: 2.65,
+    rearGrip: 1.03,
+    vmax: 245,
+    cdA: 0.68,
     strength: 0.95,
     engineFront: 0.6,
+    frontShare: 0.615,
+    yawInertia: 0.98,
+    poise: 1.2,
     rimStyle: 2,
   },
   {
@@ -187,7 +250,6 @@ export const CARS: CarSpec[] = [
     name: 'Halcyon Vantor RS',
     klass: 'Sports coupe',
     blurb: 'Low, wide rear-drive coupe with a screaming V10. Respect the throttle.',
-    visual: 'proc',
     shape: {
       zF: -2.25,
       zR: 2.2,
@@ -211,8 +273,8 @@ export const CARS: CarSpec[] = [
     spring: [72000, 80000],
     damp: [4600, 4900],
     travel: 0.09,
-    arb: [30000, 18000],
-    engine: { torque: 540, peakRpm: 6200, redline: 8500, idle: 950, inertia: 0.16, sound: 'lfa-v10', pitch: 1.05 },
+    arb: [27000, 15000],
+    engine: { torque: 540, peakRpm: 6200, redline: 8500, idle: 950, inertia: 0.16, sound: 'v10' },
     gears: [3.2, 2.2, 1.65, 1.3, 1.06, 0.88, 0.74],
     final: 3.5,
     reverse: 3.0,
@@ -220,10 +282,16 @@ export const CARS: CarSpec[] = [
     brake: 3000,
     brakeBias: 0.6,
     steerLock: 30,
-    grip: 1.14,
-    cdA: 0.58,
+    grip: 1.16,
+    bite: 2.6,
+    rearGrip: 1.1,
+    vmax: 325,
+    cdA: 0.66,
     strength: 1.1,
     engineFront: 0.35,
+    frontShare: 0.383,
+    yawInertia: 1.005,
+    poise: 1.15,
     rimStyle: 3,
   },
   {
@@ -231,7 +299,6 @@ export const CARS: CarSpec[] = [
     name: 'Bastion Ridgeback',
     klass: 'Pickup truck',
     blurb: 'Body-on-frame pickup, V8 and 4×4. Heavy, tall, and happiest off the tarmac.',
-    visual: 'proc',
     shape: {
       zF: -2.75,
       zR: 2.75,
@@ -256,8 +323,8 @@ export const CARS: CarSpec[] = [
     spring: [70000, 85000],
     damp: [5200, 5600],
     travel: 0.18,
-    arb: [22000, 8000],
-    engine: { torque: 640, peakRpm: 3800, redline: 6000, idle: 650, inertia: 0.3, sound: 'svr-v8', pitch: 0.8 },
+    arb: [16000, 6000],
+    engine: { torque: 500, peakRpm: 3800, redline: 6000, idle: 650, inertia: 0.3, sound: 'v8truck' },
     gears: [4.0, 2.4, 1.6, 1.2, 1.0, 0.8],
     final: 3.73,
     reverse: 3.8,
@@ -266,9 +333,15 @@ export const CARS: CarSpec[] = [
     brakeBias: 0.65,
     steerLock: 34,
     grip: 1.0,
-    cdA: 1.05,
+    bite: 2.35,
+    rearGrip: 1.05,
+    vmax: 185,
+    cdA: 1.25,
     strength: 1.45,
     engineFront: 0.55,
+    frontShare: 0.56,
+    yawInertia: 1.06,
+    poise: 1.0,
     rimStyle: 4,
   },
   {
@@ -276,7 +349,6 @@ export const CARS: CarSpec[] = [
     name: 'Corsa Atlas',
     klass: 'Mid-size SUV',
     blurb: 'Tall all-wheel-drive SUV. Comfortable on the interstate, alarming on the limit.',
-    visual: 'proc',
     shape: {
       zF: -2.4,
       zR: 2.38,
@@ -300,8 +372,8 @@ export const CARS: CarSpec[] = [
     spring: [55000, 60000],
     damp: [4300, 4600],
     travel: 0.15,
-    arb: [24000, 12000],
-    engine: { torque: 420, peakRpm: 4000, redline: 6400, idle: 700, inertia: 0.22, sound: 'italia-v8', pitch: 0.78 },
+    arb: [17000, 9000],
+    engine: { torque: 350, peakRpm: 4000, redline: 6400, idle: 700, inertia: 0.22, sound: 'v6' },
     gears: [4.2, 2.6, 1.7, 1.3, 1.0, 0.8, 0.66],
     final: 3.3,
     reverse: 3.6,
@@ -309,10 +381,16 @@ export const CARS: CarSpec[] = [
     brake: 2800,
     brakeBias: 0.64,
     steerLock: 34,
-    grip: 1.0,
-    cdA: 0.95,
+    grip: 1.01,
+    bite: 2.35,
+    rearGrip: 1.05,
+    vmax: 215,
+    cdA: 1.0,
     strength: 1.25,
     engineFront: 0.58,
+    frontShare: 0.56,
+    yawInertia: 1.04,
+    poise: 1.05,
     rimStyle: 0,
   },
   {
@@ -320,7 +398,6 @@ export const CARS: CarSpec[] = [
     name: 'Mulehaus Porter',
     klass: 'Panel van',
     blurb: 'Rear-drive delivery van with a towering box. Brakes are a suggestion when loaded.',
-    visual: 'proc',
     shape: {
       zF: -2.6,
       zR: 2.6,
@@ -344,8 +421,8 @@ export const CARS: CarSpec[] = [
     spring: [62000, 98000],
     damp: [4800, 6000],
     travel: 0.14,
-    arb: [18000, 6000],
-    engine: { torque: 360, peakRpm: 2600, redline: 4800, idle: 700, inertia: 0.3, sound: 'italia-v8', pitch: 0.6 },
+    arb: [14000, 6000],
+    engine: { torque: 330, peakRpm: 2600, redline: 4800, idle: 700, inertia: 0.3, sound: 'diesel' },
     gears: [4.4, 2.6, 1.6, 1.15, 0.9, 0.72],
     final: 3.9,
     reverse: 4.0,
@@ -354,11 +431,30 @@ export const CARS: CarSpec[] = [
     brakeBias: 0.66,
     steerLock: 38,
     grip: 0.95,
-    cdA: 1.3,
-    strength: 1.2,
+    bite: 2.3,
+    rearGrip: 1.06,
+    vmax: 160,
+    cdA: 1.5,
+    strength: 1.45,
     engineFront: 0.5,
+    frontShare: 0.55,
+    yawInertia: 1.08,
+    poise: 1.0,
     rimStyle: 4,
   },
 ];
+
+export const CARS: CarSpec[] = [...REAL_CARS, ...ORIGINALS];
+export const groupOf = (c: CarSpec): Group => c.group ?? 'own';
+
+/** Torque at full throttle (N·m). */
+export function torqueAt(e: EngineSpec, rpm: number): number {
+  if (e.power) return Math.min(e.torque, e.power / Math.max(1, rpm * 0.10472));
+  const x = rpm / e.peakRpm;
+  let k: number;
+  if (x < 1) k = 0.5 + 0.5 * Math.sin((Math.PI / 2) * Math.max(0, (rpm - e.idle * 0.5) / (e.peakRpm - e.idle * 0.5)));
+  else k = 1 - 0.32 * ((rpm - e.peakRpm) / (e.redline - e.peakRpm)) ** 2;
+  return e.torque * Math.max(0.2, k);
+}
 
 export const carById = (id: string): CarSpec => CARS.find((c) => c.id === id) ?? CARS[0]!;

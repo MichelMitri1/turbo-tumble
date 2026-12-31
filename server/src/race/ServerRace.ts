@@ -1,7 +1,7 @@
 import { FIXED_DT, TICK_RATE } from '../../../shared/src/constants/simulation';
 import { ByteWriter } from '../../../shared/src/net/ByteBuffer';
 import { unpackInput } from '../../../shared/src/net/InputCodec';
-import { FINISH_GRACE_SECONDS, type RaceStartMessage } from '../../../shared/src/net/Protocol';
+import { FINISH_GRACE_SECONDS, RACE_TICK_SPAN, type RaceStartMessage } from '../../../shared/src/net/Protocol';
 import { encodeSnapshotCommon, encodeSnapshotOwn } from '../../../shared/src/net/Snapshot';
 import { RaceSimulation } from '../../../shared/src/race/RaceSimulation';
 import type { RaceEvent } from '../../../shared/src/race/RaceTypes';
@@ -43,7 +43,7 @@ const COAST: PlayerInput = createEmptyInput();
 export class ServerRace {
   readonly sim: RaceSimulation;
   readonly world: TrackWorld;
-  tick = 0;
+  tick: number;
   /** Events since the last flush. */
   readonly events: RaceEvent[] = [];
   private readonly clients = new Map<string, ClientInputs>();
@@ -53,6 +53,7 @@ export class ServerRace {
   private firstHumanFinish = -1;
 
   constructor(readonly start: RaceStartMessage) {
+    this.tick = start.raceId * RACE_TICK_SPAN;
     this.world = createTrackWorld(start.settings.trackId);
     this.sim = new RaceSimulation(
       {

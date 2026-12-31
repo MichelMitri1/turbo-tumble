@@ -5,7 +5,7 @@ import type { RaceEvent } from '../race/RaceTypes';
 import type { RacerSetup } from '../race/RaceSimulation';
 
 /** Bumped whenever the wire format changes; mismatched clients are refused. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 export { DEFAULT_SERVER_PORT } from './port';
 export const ROOM_NAME = 'race';
 
@@ -21,6 +21,11 @@ export const ONLINE_COUNTDOWN = 5;
 export const FINISH_GRACE_SECONDS = 30;
 /** Results stay up this long before the room returns to the lobby. */
 export const RESULTS_SECONDS = 12;
+/**
+ * Snapshot ticks and input numbers start at raceId × this, so that stragglers from a race the host
+ * restarted are never mistaken for the new one's.
+ */
+export const RACE_TICK_SPAN = 1_000_000;
 /** Seconds a dropped client may take to reconnect. */
 export const RECONNECT_SECONDS = 20;
 
@@ -127,7 +132,7 @@ export const Msg = {
   Ready: 'ready',
   /** client (host) → server: Partial<RoomSettings>. */
   Settings: 'settings',
-  /** client (host) → server: start the race. */
+  /** client (host) → server: start the race; { restart: true } starts the running one over. */
   StartRace: 'start',
   /** client → server: { rtt } latest measured round trip. */
   Ping: 'ping',

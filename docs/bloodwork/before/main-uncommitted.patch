@@ -1,0 +1,13 @@
+diff --git a/client/src/bloodwork/main.ts b/client/src/bloodwork/main.ts
+index faca673..a323b5c 100644
+--- a/client/src/bloodwork/main.ts
++++ b/client/src/bloodwork/main.ts
+@@ -1178,7 +1178,7 @@ async function boot(): Promise<void> {
+   await RAPIER.init();
+   loading.textContent = 'Loading test subjects…';
+   const gunModels = TOOLS.filter((t) => t.weapon).map((t) => WEAPONS.find((w) => w.id === t.weapon)!.model);
+-  await Promise.all([getTemplate('casual'), ...['item-grenade', 'item-knife-1', 'acc-scope-3', 'acc-silencer-1', 'acc-grip', 'acc-flashlight', ...gunModels].map((n) => loadFps(n).catch(() => undefined))]);
++  await Promise.all([getTemplate('casual'), ...['arms', 'att-frag', 'att-knife', ...gunModels].map((n) => loadFps(n).catch(() => undefined))]);
+   vm = new ViewModel(0);
+   vm.resize(window.innerWidth / window.innerHeight);
+   loading.style.display = 'none';

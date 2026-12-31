@@ -126,7 +126,7 @@ export const TILE: Record<Material, number> = {
   darkwood: 1.7,
   shingle: 2.5,
   hedge: 2.3,
-  facade: 6,
+  facade: 15,
   paint: 2.5,
   fabric: 0.8,
   snow: 3,
@@ -359,24 +359,42 @@ export function texture(mat: Material): THREE.Texture {
       break;
     }
     case 'facade': {
-      // Office / apartment windows: one 6 m tile = 2 floors × 2 bays.
-      g.fillStyle = '#8a8680';
+      // Offices: one 15 m tile = 4 floors × 5 bays. Ribbon windows between piers, floor slabs, blinds at different heights.
+      g.fillStyle = '#a5a19a';
       g.fillRect(0, 0, n, n);
-      noise(g, n, 20000, 0.05);
-      for (let fy = 0; fy < 2; fy++)
-        for (let bx = 0; bx < 2; bx++) {
-          const x = bx * 256 + 40;
-          const y = fy * 256 + 50;
-          const lit = Math.random() < 0.25;
-          const grd = g.createLinearGradient(x, y, x + 176, y + 150);
-          grd.addColorStop(0, lit ? '#e8d8a0' : '#4c6a80');
-          grd.addColorStop(1, lit ? '#b89a60' : '#1c2a36');
+      noise(g, n, 26000, 0.05);
+      const fh = n / 4;
+      const bw = n / 5;
+      for (let fy = 0; fy < 4; fy++) {
+        const y = fy * fh;
+        g.fillStyle = 'rgba(0,0,0,0.16)';
+        g.fillRect(0, y + fh * 0.93, n, fh * 0.035);
+        g.fillStyle = 'rgba(255,255,255,0.12)';
+        g.fillRect(0, y + fh * 0.965, n, fh * 0.035);
+        for (let bx = 0; bx < 5; bx++) {
+          const x = bx * bw + bw * 0.09;
+          const w = bw * 0.82;
+          const h = fh * 0.62;
+          const wy = y + fh * 0.2;
+          g.fillStyle = '#2b2f33';
+          g.fillRect(x - 2, wy - 2, w + 4, h + 4);
+          const k = 0.75 + Math.random() * 0.5;
+          const grd = g.createLinearGradient(0, wy, 0, wy + h);
+          grd.addColorStop(0, `rgb(${84 * k},${101 * k},${114 * k})`);
+          grd.addColorStop(0.55, `rgb(${50 * k},${62 * k},${72 * k})`);
+          grd.addColorStop(1, `rgb(${32 * k},${39 * k},${46 * k})`);
           g.fillStyle = grd;
-          g.fillRect(x, y, 176, 150);
-          g.fillStyle = 'rgba(30,30,30,0.8)';
-          g.fillRect(x + 86, y, 4, 150);
-          g.fillRect(x - 6, y + 150, 188, 8);
+          g.fillRect(x, wy, w, h);
+          if (Math.random() < 0.5) {
+            g.fillStyle = `rgba(196,190,176,${0.25 + Math.random() * 0.35})`;
+            g.fillRect(x, wy, w, h * (0.12 + Math.random() * 0.5));
+          }
+          g.fillStyle = '#34393d';
+          g.fillRect(x + w / 2 - 1.5, wy, 3, h);
+          g.fillStyle = 'rgba(0,0,0,0.28)';
+          g.fillRect(x, wy, w, 5);
         }
+      }
       break;
     }
     case 'paint': {

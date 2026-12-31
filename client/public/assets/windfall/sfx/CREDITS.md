@@ -1,0 +1,47 @@
+# Windfall foley sources
+
+Every recording is Creative Commons 0 (public domain) on freesound.org, cut and levelled by `tools/zh-sfx.mjs`.
+
+- chop: “Chop.ogg” by egomassive — https://freesound.org/s/536736/
+- chop: “Chopping wood 02” by micahlg — https://freesound.org/s/421929/
+- chop: “Chopping wood 01” by micahlg — https://freesound.org/s/421928/
+- chop: “Wood - Chopping 1 snappy” by ldezem — https://freesound.org/s/386224/
+- stone: “Stone hit” by CamoMano — https://freesound.org/s/431019/
+- stone: “Tiny Hammer on Stone.wav” by Shamewap — https://freesound.org/s/389692/
+- metal: “small-metal-hit-12.wav” by newagesoup — https://freesound.org/s/337875/
+- metal: “Basic Metal Clang Free” by AardsReal — https://freesound.org/s/842171/
+- metal: “Iron Hits.wav” by Mrthenoronha — https://freesound.org/s/371353/
+- smash: “snd_box_smash.wav” by gristi — https://freesound.org/s/562189/
+- smash: “Smash.ogg” by egomassive — https://freesound.org/s/536777/
+- rubble: “Stein Aufschlag mit langem Decay 10.wav” by mbezzola — https://freesound.org/s/105287/
+- creak: “Wooden Creak” by Mafon2 — https://freesound.org/s/377552/
+- creak: “door creak 1.wav” by soundofsong — https://freesound.org/s/647646/
+- latch: “Metallic latch release.wav” by Crinkem — https://freesound.org/s/481789/
+- chime: “Sparkle Burst” by Qvantor — https://freesound.org/s/880771/
+- chime: “Gem Sparkle” by Qvantor — https://freesound.org/s/878614/
+- ping: “Small Bell #2” by steffcaffrey — https://freesound.org/s/452379/
+- ping: “Triangle_Open_02” by cabled_mess — https://freesound.org/s/349503/
+- leaves: “leafpilehit.wav” by j1987 — https://freesound.org/s/106130/
+- leaves: “Game Rustle Leaves” by Fupicat — https://freesound.org/s/538152/
+- leaves: “Rusle of leaves 2” by Magnesus — https://freesound.org/s/729440/
+- gull: “seagull 2.wav” by Snapper4298 — https://freesound.org/s/166707/
+- gull: “seagulls 2 good sounds close nearby or distant.flac” by kyles — https://freesound.org/s/637813/
+- sheep: “sheep 3.mp3” by esperar — https://freesound.org/s/171149/
+- sheep: “sheep 2.mp3” by esperar — https://freesound.org/s/171151/
+- sheep: “sheep 1” by esperar — https://freesound.org/s/171152/
+- sheep: “Ewe baa” by satoristudios3 — https://freesound.org/s/677221/
+- hen: “Chicken clucking” by Breviceps — https://freesound.org/s/456803/
+- saw: “deeper saw wood.wav” by Pagey1969 — https://freesound.org/s/566037/
+- saw: “deeper saw 2.wav” by Pagey1969 — https://freesound.org/s/566038/
+- open: “Door Opening” by Foxfire- — https://freesound.org/s/702171/
+- open: “Wooden door creaking” by TheBuilder15 — https://freesound.org/s/367052/
+- open: “creaking-door-open01.flac” by Aiyumi — https://freesound.org/s/244425/
+- shut: “Door Closing” by Foxfire- — https://freesound.org/s/702169/
+- shut: “Close Wooden Door” by nozefian — https://freesound.org/s/397917/
+- shut: “Close Wooden Door Quiet” by nozefian — https://freesound.org/s/397918/
+- shut: “Light Wood Door Close” by loganzsound — https://freesound.org/s/873140/
+- flag: “waving flag” by AlaskaRobotics — https://freesound.org/s/221090/
+- birds: “Field Recording (Birds, crow, distant road)” by Breviceps — https://freesound.org/s/464764/
+- boughs: “Ambiance_Wind_Trees_Strong_Loop_Stereo.wav” by Nox_Sound — https://freesound.org/s/544853/
+- surf: “3. waves, close recording, beach, portugal.WAV” by VMan533 — https://freesound.org/s/575894/
+- steam: “steam engine loop.wav” by stib — https://freesound.org/s/487748/

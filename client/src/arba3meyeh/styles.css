@@ -225,3 +225,61 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 /* The hand summary never blocks the table buttons (score sheet, last trick…). */
 #summary, #summary * { pointer-events: none; }
+
+/* ---------------------------------------------------------------- phones */
+.fh-top { top: max(16px, env(safe-area-inset-top)); left: max(18px, env(safe-area-inset-left)); right: max(18px, env(safe-area-inset-right)); }
+.fh-seat[data-pos='2'] { top: calc(var(--top, 60px) + var(--cw) * 0.45 + 10px); }
+
+@media (any-pointer: coarse) {
+  .fh-icon { width: 44px; height: 44px; }
+  .fh-bid__nums button { min-height: 48px; }
+  .fh-backs button { min-width: 44px; }
+  .fh-card.playable:hover { filter: none; }
+}
+
+/* Phone sideways: a slimmer top bar so it fits between the notch and the edge. */
+@media (any-pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+  .fh-top { top: max(8px, env(safe-area-inset-top)); gap: 8px; }
+  .fh-team { min-width: 0; padding: 4px 8px; }
+  .fh-team span { font-size: 12px; gap: 6px; }
+  .fh-team em { max-width: 72px; }
+  .fh-info { gap: 10px; padding: 6px 12px; font-size: 12px; letter-spacing: 0.04em; align-self: center; }
+  .fh-info .hand { display: none; }
+  .fh-tools { gap: 5px; }
+  .fh-bidpanel { top: calc(var(--top, 60px) + (var(--hand-top, 300px) - var(--top, 60px)) / 2); padding: 10px 12px; }
+  .fh-bid__info { margin: 2px 0 8px; }
+  .fh-bid__nums button { min-height: 44px; padding: 4px 0 3px; }
+  .fh-seat[data-pos='0'] { left: calc(env(safe-area-inset-left) + 14px); bottom: calc(env(safe-area-inset-bottom) + 10px); }
+}
+
+/*
+ * Phone upright: scores across the top, round info and tools under them, partner below that,
+ * the other two either side of the trick, and my name just above my two-row hand.
+ */
+.fh-table.portrait .fh-felt { border-width: 8px; border-radius: 20px; }
+.fh-table.portrait .fh-top { flex-wrap: wrap; gap: 6px; left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); }
+.fh-table.portrait .fh-score { flex: 1 1 100%; }
+.fh-table.portrait .fh-team { flex: 1; min-width: 0; padding: 4px 8px; }
+.fh-table.portrait .fh-team span { font-size: 12px; gap: 6px; }
+.fh-table.portrait .fh-info { display: flex; flex: 1; min-width: 0; margin: 0; justify-content: space-around; gap: 6px; padding: 0 10px; align-items: center; font-size: 11px; letter-spacing: 0.02em; white-space: nowrap; }
+.fh-table.portrait .fh-info .hand { display: none; }
+.fh-table.portrait .fh-info .trump b { font-size: 14px; }
+.fh-table.portrait .fh-tools { gap: 5px; }
+.fh-table.portrait .fh-seat { transform: translate(-50%, -50%); right: auto; bottom: auto; }
+.fh-table.portrait .fh-seat .fh-av { --s: 40px; }
+.fh-table.portrait .fh-seat__name { font-size: 12px; padding: 1px 6px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+.fh-table.portrait .fh-seat__name small { display: none; }
+.fh-table.portrait .fh-seat__score { min-width: 28px; font-size: 13px; }
+.fh-table.portrait .fh-seat__bid { font-size: 13px; }
+.fh-table.portrait .fh-seat[data-pos='0'] { left: calc(env(safe-area-inset-left) + 12px); top: calc(var(--hand-top) - 4px); transform: translateY(-100%); flex-direction: row; gap: 8px; }
+.fh-table.portrait .fh-seat[data-pos='0'] .fh-av { --s: 36px; }
+.fh-table.portrait .fh-bubble { font-size: 18px; }
+.fh-table.portrait .fh-felt__logo { top: var(--mid-y); }
+.fh-table.portrait .fh-bidpanel { top: var(--mid-y); width: min(420px, calc(100vw - 20px)); padding: 12px; }
+.fh-table.portrait .fh-bid__head b { font-size: 22px; }
+.fh-table.portrait .fh-toast { top: calc(var(--mid-y) - var(--cw) * 1.5); }
+.fh-info em { font-style: normal; }
+.fh-table.portrait #t-sheet { display: none; }
+.fh-table.portrait .fh-score { cursor: pointer; }
+.fh-table.portrait .fh-info { overflow: hidden; }
+.fh-table.portrait .fh-info .trump em { display: none; }

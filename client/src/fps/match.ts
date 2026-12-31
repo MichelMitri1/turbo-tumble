@@ -11,13 +11,13 @@ import { cloneModel } from './render/assets';
 import { loadSurfaces, prebuildTextures } from './render/textures';
 import { loadSky } from './render/skies';
 import { Weather } from './render/weather';
-import { ViewModel } from './render/viewmodel';
+import { RELOAD_CUES, ViewModel } from './render/viewmodel';
 import { SoldierView, type Pose } from './render/soldiers';
 import { Fx } from './render/fx';
 import { camoTime, progress } from './render/camo';
 import { Hud, MEDAL_NAMES, type PilotInfo, type Projector } from './hud';
 import type { FpsInput, FrameInput } from './input';
-import type { FpsAudio, Surface } from './audio';
+import type { Dir, FpsAudio, Surface } from './audio';
 import { ZRender } from './render/zombies';
 import { ZHud } from './zhud';
 import { POWERUPS, ZPERKS, zdef } from './sim/zweapons';
@@ -101,6 +101,7 @@ export class LocalSession implements Session {
 }
 
 const v1 = new THREE.Vector3();
+const q1 = new THREE.Quaternion();
 const v2 = new THREE.Vector3();
 const v3 = new THREE.Vector3();
 
@@ -147,6 +148,9 @@ const SPLIT_GRADE = `${GRADE} saturate(1.1)`;
 const yieldFrame = () => new Promise<void>((res) => requestAnimationFrame(() => setTimeout(res, 0)));
 
 // ---------------------------------------------------------------- recoil patterns
+
+/** Input numbers never restart: after a reconnect the server only takes ones newer than the last it saw. */
+let inputSeq = 0;
 
 /**
  * Per-weapon recoil pattern: a fixed sequence of (yaw, pitch) kicks in units of the
@@ -199,14 +203,21 @@ class View {
   recoilY = 0;
   recoilIdx = 0;
   lastShotT = 0;
+  /** A reload sound is running (so a cancelled reload can be cut short). */
+  reloading = false;
+  swapping = false;
   fovBoost = 0;
   eyeY = 1.62;
   shake = 0;
+  roll = 0;
+  /** Sunlight reaching the player (0 in shade), sampled a few times a second. */
+  lit = 1;
+  roofed = 0;
+  litT = 0;
   flinch = 0;
   vmKey = '';
   lastFrame: FrameInput | null = null;
   latch = { reload: false, slot: -1, melee: false, streak: -1, jump: false, tactical: false };
-  seq = 0;
   stepT = 0;
   /** Alive as of the last tick built (spawns snap the view to their facing). */
   tickAlive = true;
@@ -473,7 +484,7 @@ export class Match {
       v.recoilP = v.recoilY = 0;
     }
     v.tickAlive = me.alive;
-    const inp: Input = { ...NO_INPUT, seq: ++v.seq, yaw: v.yaw + v.recoilY, pitch: v.pitch + v.recoilP };
+    const inp: Input = { ...NO_INPUT, seq: ++inputSeq, yaw: v.yaw + v.recoilY, pitch: v.pitch + v.recoilP };
     if (f) {
       inp.mx = f.mx;
       inp.mz = f.mz;
@@ -595,7 +606,7 @@ export class Match {
       enemyName: enemy && !enemy.loadout.perks.includes('coldblood') ? enemy.name : '',
       scoreboard: !!f?.scoreboard || g.phase === 'over',
       pad: v.input.device === 'pad',
-      reloadP: me.reloadT > 0 ? 1 - me.reloadT / (w.ammo === 0 ? w.def.reloadEmpty : w.def.reload) : -1,
+      reloadP: me.reloadT > 0 ? 1 - me.reloadT / (me.reloadLen || w.def.reload) : -1,
       project: this.projector(v),
       ping: this.session.ping ? (s) => this.session.ping!(s) : undefined,
       pilot: this.pilotInfo(me),
@@ -649,22 +660,38 @@ export class Match {
   }
 
   /** Distance and stereo pan of a world point for one player. */
-  private distFor(v: View, x: number, y: number, z: number): [number, number] {
+  private distFor(v: View, x: number, y: number, z: number): [number, Dir] {
     const me = this.meOf(v);
     const dx = x - me.m.x;
     const dz = z - me.m.z;
-    const d = Math.hypot(dx, y - me.m.y - 1.5, dz);
+    const ey = me.m.y + 1.5;
+    const d = Math.hypot(dx, y - ey, dz);
     const ang = Math.atan2(-dx, -dz) - v.yaw;
-    return [d, -Math.sin(ang)];
+    // Duller behind you; duller still with a wall in the way (two rays, so a doorway counts as half open).
+    let muffle = Math.max(0, -Math.cos(ang)) * 0.12;
+    if (d > 3 && d < 90) {
+      const lv = this.session.game.level;
+      const ty = Math.max(y, me.m.y + 0.4);
+      const sx = (-dz / d) * 1.2;
+      const sz = (dx / d) * 1.2;
+      const blocked = (lv.visible(me.m.x, ey, me.m.z, x, ty, z) ? 0 : 0.5) + (lv.visible(me.m.x, ey, me.m.z, x + sx, ty + 1, z + sz) ? 0 : 0.5);
+      muffle += blocked * 0.62;
+    }
+    return [d, { pan: -Math.sin(ang) * Math.min(1, d / 2.5), muffle: Math.min(1, muffle) }];
   }
   /** …for whichever local player is closest (one shared set of speakers). */
-  private distTo(x: number, y: number, z: number): [number, number] {
-    let best: [number, number] = [Infinity, 0];
+  private distTo(x: number, y: number, z: number): [number, Dir] {
+    let near = this.views[0]!;
+    let bd = Infinity;
     for (const v of this.views) {
-      const r = this.distFor(v, x, y, z);
-      if (r[0] < best[0]) best = r;
+      const m = this.meOf(v).m;
+      const d = Math.hypot(x - m.x, y - m.y, z - m.z);
+      if (d < bd) {
+        bd = d;
+        near = v;
+      }
     }
-    return best;
+    return this.distFor(near, x, y, z);
   }
 
   /** What's underfoot at (x, y, z), for footstep sounds. */
@@ -672,7 +699,7 @@ export class Match {
     const g = this.session.game;
     const h = g.level.raycast(x, y + 0.2, z, 0, -1, 0, 0.6);
     const mat = h.box?.mat ?? g.map.theme.ground;
-    return mat === 'metal' || mat === 'corrugated' ? 'metal' : mat === 'wood' || mat === 'plywood' ? 'wood' : mat === 'grass' || mat === 'sand' || mat === 'dirt' || mat === 'snow' || mat === 'gravel' ? 'soft' : 'hard';
+    return mat === 'metal' || mat === 'corrugated' ? 'metal' : mat === 'wood' || mat === 'plywood' || mat === 'darkwood' ? 'wood' : mat === 'snow' ? 'snow' : mat === 'gravel' ? 'gravel' : mat === 'grass' || mat === 'sand' || mat === 'dirt' ? 'soft' : 'hard';
   }
 
   /** A bullet from (o) to (p) that passed close to a player's head without hitting them: whizz. */
@@ -722,7 +749,7 @@ export class Match {
           const k = 1 - me.adsT * 0.35;
           own.recoilP += ((ws.recoilV * Math.PI) / 180) * ky * k;
           own.recoilY += ((ws.recoilH * Math.PI) / 180) * kx * k;
-          own.shake = Math.max(own.shake, cls === 'sniper' || cls === 'shotgun' ? 0.25 : 0.06);
+          if (cls === 'sniper' || cls === 'shotgun') own.shake = Math.max(own.shake, 0.35);
           own.input.rumble(cls === 'sniper' || cls === 'shotgun' ? 0.8 : 0.35, 0.3, 60);
           own.camera.updateMatrixWorld();
           own.vm.muzzleWorld(v1, own.camera);
@@ -731,7 +758,11 @@ export class Match {
             this.fx.tracer(v1, v2, cls === 'shotgun' ? 0.4 : 0.8);
             this.impactAt(e.fx, e.fy, e.fz, v2, !!h[3]);
           }
-          if (w?.mode === 'bolt' || w?.mode === 'pump') setTimeout(() => this.audio.bolt(), 250);
+          const hand = w?.mode === 'bolt' || w?.mode === 'pump';
+          // Same clock as the first-person action (viewmodel.ts).
+          const cycle = Math.min(0.75, (60 / ws.rpm) * 0.8);
+          if (hand) this.audio.bolt(cycle, w!.mode === 'pump');
+          if (own.vm.ejects) this.audio.casing(this.surfaceAt(me.m.x, me.m.y, me.m.z), cls === 'shotgun', hand ? cycle * 0.6 + 0.45 : 0.45);
         } else {
           const b = this.bodies.get(e.by);
           b?.fired();
@@ -779,6 +810,11 @@ export class Match {
         }
         const dv = this.viewOf(e.victim);
         if (dv) dv.deadT = 0;
+        if (vv) {
+          const [d, pan] = this.distTo(vv.m.x, vv.m.y + 0.3, vv.m.z);
+          this.audio.stopReload(vv.id);
+          this.audio.fall(d, pan);
+        }
         break;
       }
       case 'medal': {
@@ -973,7 +1009,15 @@ export class Match {
         const v = this.viewOf(e.who);
         if (v) {
           const me = this.meOf(v);
-          this.audio.reload(me.weapons[me.cur].def.cls, me.reloadT);
+          const w = me.weapons[me.cur];
+          this.audio.reload(w.def.cls, me.reloadT, { kind: v.vm.reloadKind, dry: w.ammo <= 0, id: v.id, cues: RELOAD_CUES });
+          v.reloading = true;
+        } else {
+          const s = g.soldier(e.who);
+          if (s) {
+            const [d, pan] = this.distTo(s.m.x, s.m.y + 1.2, s.m.z);
+            if (d < 16) this.audio.reload(s.weapons[s.cur].def.cls, s.reloadT || 2, { id: s.id, dist: d, pan });
+          }
         }
         break;
       }
@@ -1149,6 +1193,7 @@ export class Match {
   private impactAt(ox: number, oy: number, oz: number, p: THREE.Vector3, flesh: boolean): void {
     if (flesh) {
       this.fx.impact(p, new THREE.Vector3(0, 0, 0), 'blood');
+      this.impactSound(p, 'flesh');
       return;
     }
     const g = this.session.game;
@@ -1160,7 +1205,30 @@ export class Match {
     const n = new THREE.Vector3(h.nx, h.ny, h.nz);
     if (n.lengthSq() === 0) n.set(-dx / l, -dy / l, -dz / l);
     const mat = h.box?.mat;
-    this.fx.impact(p, n, mat === 'metal' || mat === 'corrugated' ? 'metal' : mat === 'wood' || mat === 'plywood' || mat === 'darkwood' ? 'wood' : 'dust');
+    const kind = mat === 'metal' || mat === 'corrugated' ? 'metal' : mat === 'wood' || mat === 'plywood' || mat === 'darkwood' ? 'wood' : 'dust';
+    this.fx.impact(p, n, kind);
+    this.impactSound(p, kind);
+  }
+  /** One impact sound per few frames: a shotgun's pellets or a minigun would otherwise be a wall of noise. */
+  private impactSound(p: THREE.Vector3, kind: 'metal' | 'wood' | 'dust' | 'flesh'): void {
+    const now = performance.now();
+    if (now - this.impactAtMs < 35) return;
+    this.impactAtMs = now;
+    const [d, pan] = this.distTo(p.x, p.y, p.z);
+    this.audio.impact(kind, d, pan);
+  }
+  private impactAtMs = 0;
+  /** Metres each soldier has run since their last footstep. */
+  private readonly steps = new Map<string, number>();
+  private roomT = 0;
+  /** Is the listener (player 1's nearest view) under a roof? Four rays up; averaged so doorways blend. */
+  private senseRoom(dt: number): void {
+    if ((this.roomT -= dt) > 0) return;
+    this.roomT = 0.25;
+    const m = this.meOf(this.views[0]!).m;
+    let k = 0;
+    for (const [x, z] of [[0, 0], [2.5, 1], [-1.2, 2.4], [-1, -2.5]] as const) if (this.session.game.level.raycast(m.x, m.y + 1.4, m.z, x / 9, 1, z / 9, 9).box) k += 0.25;
+    this.audio.setIndoors(k);
   }
 
   /** Camera for a piloted killstreak: chase cam behind the RC-XD, the drone's / gunship's own gun camera. */
@@ -1180,11 +1248,10 @@ export class Match {
 
   /** A thrown piece of equipment. */
   private nadeView(kind: string): THREE.Object3D {
-    if (kind === 'frag') return new THREE.Mesh(this.nadeGeo, this.nadeMat);
+    if (kind === 'frag') return cloneModel('att-frag-lod');
     if (kind === 'tknife') {
-      const k = cloneModel('item-knife-1');
-      k.scale.setScalar(0.22);
-      k.rotation.x = Math.PI / 2;
+      const k = cloneModel('att-knife');
+      k.rotation.y = -Math.PI / 2;
       const g = new THREE.Group();
       g.add(k);
       return g;
@@ -1271,6 +1338,10 @@ export class Match {
       seen.add(s.id);
       const b = this.bodyFor(s);
       b.root.visible = s.alive || s.respawnIn >= RESPAWN_HIDE;
+      if (!b.root.visible) continue;
+      let near = Infinity;
+      for (const v of this.views) near = Math.min(near, v.camera.position.distanceToSquared(b.root.position));
+      b.setDistance(near);
       b.update(this.poseOf(s), dt);
       // Tracker: enemies of a local player with the perk leave footprints.
       if (s.alive && s.m.onGround && trackers.some((t) => g.enemies(t, s))) {
@@ -1287,8 +1358,13 @@ export class Match {
       }
       // Footsteps (local players hear their own from their step timer). Dead Silence: none.
       if (!this.viewOf(s.id) && s.alive && s.m.onGround && Math.hypot(s.m.vx, s.m.vz) > 3 && !s.m.crouched && !s.loadout.perks.includes('deadsilence')) {
-        const [d, pan] = this.distTo(s.m.x, s.m.y, s.m.z);
-        if (d < 22 && Math.random() < dt * (s.m.sprinting ? 3.4 : 2.4)) this.audio.footstep(d, pan, this.surfaceAt(s.m.x, s.m.y, s.m.z));
+        const gone = (this.steps.get(s.id) ?? 0) + Math.hypot(s.m.vx, s.m.vz) * dt;
+        const stride = s.m.sprinting ? 2.1 : 1.6;
+        this.steps.set(s.id, gone >= stride ? 0 : gone);
+        if (gone >= stride) {
+          const [d, pan] = this.distTo(s.m.x, s.m.y, s.m.z);
+          if (d < 24) this.audio.footstep(d, pan, this.surfaceAt(s.m.x, s.m.y, s.m.z));
+        }
       }
     }
     for (const [id, b] of this.bodies)
@@ -1370,6 +1446,7 @@ export class Match {
       }
     for (const u of g.units) if (u.kind === 'gunner') nearest = Math.min(nearest, this.distTo(u.x, u.y, u.z)[0]);
     this.audio.heliLoop(g.helis.length > 0 || g.units.some((u) => u.kind === 'gunner'), nearest);
+    this.senseRoom(dt);
     // Jets: the roar plays as the lead jet closes in.
     for (let i = this.jets.length - 1; i >= 0; i--) {
       const j = this.jets[i]!;
@@ -1424,13 +1501,19 @@ export class Match {
     v.eyeY += (targetEye - v.eyeY) * Math.min(1, dt * 12);
     v.shake = Math.max(0, v.shake - dt * 2.5);
     v.flinch = Math.max(0, v.flinch - dt * 0.4);
-    const sh = v.shake * 0.04;
+    // Shake turns the view (never moves the eye), and grows with the square of the blast: nearby explosions shove, distant ones only tremble.
+    const sh = v.shake * v.shake * 0.028;
+    const st = performance.now() / 1000;
+    const shP = sh * (Math.sin(st * 37) + 0.5 * Math.sin(st * 61 + 1.3));
+    const shY = sh * (Math.sin(st * 31 + 2.1) + 0.5 * Math.sin(st * 53));
+    const shR = sh * 0.8 * Math.sin(st * 27 + 0.7);
     const pu = me.ctrl ? g.units.find((u) => u.id === me.ctrl) : undefined;
     if (me.alive && pu) this.pilotCamera(v, pu);
     else if (me.alive) {
-      v.camera.position.set(p.x + (Math.random() - 0.5) * sh, p.y + v.eyeY + (Math.random() - 0.5) * sh, p.z + (Math.random() - 0.5) * sh);
+      v.camera.position.set(p.x, p.y + v.eyeY, p.z);
       v.camera.rotation.order = 'YXZ';
-      v.camera.rotation.set(v.pitch + v.recoilP + v.flinch * Math.sin(performance.now() / 30), v.yaw + v.recoilY, me.m.slide > 0 ? -0.06 : 0);
+      v.roll += ((me.m.slide > 0 ? -0.05 : 0) - v.roll) * Math.min(1, dt * 10);
+      v.camera.rotation.set(v.pitch + v.recoilP + v.flinch * Math.sin(performance.now() / 30) + shP, v.yaw + v.recoilY + shY, v.roll + shR);
     } else {
       // Death cam: rise over the body (never through a ceiling) and look at the killer.
       v.deadT += dt;
@@ -1451,6 +1534,12 @@ export class Match {
       v.camera.fov = fov;
       v.camera.updateProjectionMatrix();
     }
+    if (me.swapT > 0 && !v.swapping) this.audio.swap();
+    v.swapping = me.swapT > 0;
+    if (v.reloading && me.reloadT <= 0) {
+      v.reloading = false;
+      this.audio.stopReload(v.id);
+    }
     // My own footsteps.
     v.stepT -= dt * Math.hypot(me.m.vx, me.m.vz) * (me.m.onGround ? 1 : 0);
     if (v.stepT <= 0 && me.alive && !me.m.crouched && !me.ctrl) {
@@ -1460,7 +1549,16 @@ export class Match {
     }
     // Viewmodel.
     const f = v.lastFrame;
-    const reloadTotal = w.ammo === 0 ? w.def.reloadEmpty : w.def.reload;
+    const sun = g.map.theme.sun;
+    if ((v.litT -= dt) <= 0) {
+      v.litT = 0.12;
+      const c = v.camera.position;
+      const l = Math.hypot(sun[0], sun[1], sun[2]) || 1;
+      v.lit = g.level.raycast(c.x, c.y, c.z, sun[0] / l, sun[1] / l, sun[2] / l, 70).box ? 0 : 1;
+      v.roofed = g.level.raycast(c.x, c.y, c.z, 0, 1, 0, 12).box ? 1 : 0;
+    }
+    v.vm.setLight(v1.set(sun[0], sun[1], sun[2]).normalize().applyQuaternion(q1.copy(v.camera.quaternion).invert()), v.lit, this.mapView.sun.color, v.roofed ? 0.72 : 1);
+    const reloadTotal = me.reloadLen || (w.ammo === 0 ? w.def.reloadEmpty : w.def.reload);
     v.vm.update(dt, {
       adsT: me.adsT,
       speed: Math.hypot(me.m.vx, me.m.vz),
@@ -1472,6 +1570,8 @@ export class Match {
       swap: me.swapT > 0 ? Math.sin((me.swapT / 0.55) * Math.PI) : 0,
       melee: me.meleeT > 0 ? 1 - me.meleeT / 0.7 : -1,
       cooking: me.cookStart >= 0,
+      empty: w.ammo === 0,
+      dry: w.ammo === 0,
       lookDX: ((f?.dyaw ?? 0) / Math.max(dt, 1e-3)) * 0.02,
       lookDY: ((f?.dpitch ?? 0) / Math.max(dt, 1e-3)) * 0.02,
     });

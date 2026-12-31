@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ViewModel, type VMState } from '../fps/render/viewmodel';
 import { SoldierView } from '../fps/render/soldiers';
-import { cloneModel, load } from '../fps/render/assets';
+import { cloneModel, KIT, load } from '../fps/render/assets';
 import { NO_ATTACHMENTS, WEAPONS, type WeaponDef } from '../fps/sim/weapons';
 import { EYE } from './protocol';
 
@@ -24,7 +24,8 @@ interface Fx { obj: THREE.Object3D; t: number; life: number; tick(k: number, dt:
 export interface NadeFlight { land: THREE.Vector3; flight: number; dist: number }
 
 export async function loadModels(onProgress?: (f: number) => void): Promise<void> {
-  const names = ['soldier', 'item-grenade', 'item-knife-1', 'acc-scope-3', 'acc-silencer-1', 'acc-grip', 'acc-flashlight', ...new Set(WEAPONS.map((w) => w.model))];
+  const guns = [...new Set(WEAPONS.map((w) => w.model))];
+  const names = [...KIT, ...guns, ...guns.map((g) => `${g}-lod`)];
   let done = 0;
   await Promise.all(names.map((n) => load(n).catch(() => undefined).finally(() => onProgress?.(++done / names.length))));
 }
@@ -206,7 +207,7 @@ export class ArWorld {
   /** Throw: the grenade flies the arc, rolls, and bursts at `fuse` (ms from now). */
   throwNade(kind: 'frag' | 'flash', fuse: number, onBurst?: (at: THREE.Vector3) => void): NadeFlight {
     const fl = this.flight();
-    const g = cloneModel('item-grenade');
+    const g = cloneModel('att-frag');
     const box = new THREE.Box3().setFromObject(g);
     const size = box.getSize(tv).length() || 1;
     g.scale.setScalar(0.12 / size);

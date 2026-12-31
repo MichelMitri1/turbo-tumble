@@ -91,11 +91,17 @@ export function terminal(): MapDef {
     if (z > -5.6 && z < -1.6) continue;
     if (z > 10.4 && z < 13.6) continue;
     if (z > -18 && z < -14.6) continue;
-    b.with({ tint: '#3a4a7a', thin: true }, () => {
-      // Wide aisle down the middle (x 29.1…30.9).
-      b.box(fx0 + 0.2, fy, z, fx0 + 1.5, fy + 0.95, z + 0.6, 'fabric');
-      b.box(fx1 - 1.5, fy, z, fx1 - 0.2, fy + 0.95, z + 0.6, 'fabric');
-    });
+    // Wide aisle down the middle (x 29.1…30.9). One box to collide with, three seats to look at.
+    for (const x of [fx0 + 0.2, fx1 - 1.5]) {
+      b.box(x, fy, z, x + 1.3, fy + 0.95, z + 0.6, 'fabric', true, true);
+      for (let i = 0; i < 3; i++) {
+        const sx = x + 0.02 + i * 0.43;
+        b.deco(sx, fy + 0.3, z + 0.04, sx + 0.4, fy + 0.45, z + 0.5, 'fabric', '#4a5160');
+        b.deco(sx, fy + 0.4, z + 0.46, sx + 0.4, fy + 0.95, z + 0.58, 'fabric', '#434a58');
+        b.deco(sx + 0.06, fy + 0.78, z + 0.44, sx + 0.34, fy + 0.93, z + 0.47, 'fabric', '#b8bcc4');
+      }
+      b.deco(x + 0.04, fy, z + 0.2, x + 1.26, fy + 0.3, z + 0.34, 'metal', '#5a5e64');
+    }
   }
   b.floor(fx0, fz0, fx1, fz1, 'carpet', '#4a5a7a', fy);
   // Wings (crouch under them) and engines.
