@@ -48,9 +48,11 @@ export class RaceDriver {
     this.skill = skill;
     this.seed = (seed * 7919 + 17) >>> 0;
     this.react = 0.12 + this.rnd() * 0.3;
-    const dirt = c.def.surface === 'dirt';
-    const mu = v.spec.grip * v.spec.bite * (dirt ? 0.49 : 0.83) * (0.62 + 0.38 * skill);
-    this.profile = speedProfile(c, mu, (dirt ? 0.34 : 0.7) * (0.6 + 0.4 * skill), (v.spec.vmax / 3.6) * 0.985, gripAt);
+    const dirt = c.def.surface !== 'asphalt';
+    // Packed snow holds a little over half of what dirt does.
+    const slick = c.def.surface === 'snow' ? 0.56 : 1;
+    const mu = v.spec.grip * v.spec.bite * (dirt ? 0.49 : 0.83) * slick * (0.62 + 0.38 * skill);
+    this.profile = speedProfile(c, mu, (dirt ? 0.34 * slick : 0.7) * (0.6 + 0.4 * skill), (v.spec.vmax / 3.6) * 0.985, gripAt);
     // Crests and dips: slow enough to stay on the wheels, or, on a tabletop, to land on the far slope.
     if (dirt) {
       const p = this.profile;
@@ -64,7 +66,7 @@ export class RaceDriver {
         else cap = Math.sqrt(16 / Math.max(1e-6, -wide));
         for (let k = 0; k < 8; k++) p[(i + c.n - k) % c.n] = Math.min(p[(i + c.n - k) % c.n]!, cap);
       }
-      brakeBack(c, p, 0.34 * 9.81, mu * 9.81, gripAt);
+      brakeBack(c, p, 0.34 * slick * 9.81, mu * 9.81, gripAt);
     }
     v.autoReverse = false;
     v.tcs = v.abs = v.esc = true;
@@ -107,7 +109,7 @@ export class RaceDriver {
     }
     if (me.finish !== null) return this.coolDown();
     const speed = Math.max(0, v.fwdSpeed);
-    const dirt = c.def.surface === 'dirt';
+    const dirt = c.def.surface !== 'asphalt';
     const i = this.near;
     const lim = c.halfW - 1.25;
 

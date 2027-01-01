@@ -16,8 +16,9 @@ import { RaceSession, rivals, structureOf, type Entry, type RaceLike } from './r
 import { loadCar } from './render/carModel';
 import { CarView } from './render/carView';
 import { Effects } from './render/effects';
-import { Stage, type SkyName } from './render/stage';
-import { seeCar } from './render/flora';
+import { LIGHTS, Stage, type SkyName } from './render/stage';
+import { plantsReady, seeCar } from './render/flora';
+import { signFonts } from './render/signs';
 import { WorldView } from './render/worldView';
 import { loadSettings, QUALITY, saveSettings, type Settings } from './settings';
 import { CARS, carById, groupOf, type CarSpec } from './sim/specs';
@@ -178,7 +179,7 @@ class Game implements Host {
   }
 
   /** Load the map, models and sky for a session, showing progress; returns false if it was abandoned. */
-  async prepare(mapId: string, cars: string[], sky: SkyName): Promise<boolean> {
+  async prepare(mapId: string, cars: string[], light = 'auto'): Promise<boolean> {
     const token = ++this.startToken;
     this.playing = false;
     this.paused = false;
@@ -190,8 +191,9 @@ class Game implements Host {
     if (this.map?.def.id !== def.id) {
       this.dropWorld();
       this.map = buildMap(def);
-      this.screens.loading('Laying the roads', 0.4);
-      await wait(0);
+      this.screens.loading('Raising the town and the trees', 0.4);
+      await Promise.all([plantsReady(), signFonts(), wait(0)]);
+      if (token !== this.startToken) return false;
       this.worldView = new WorldView(this.stage.scene, this.map, this.renderer);
       this.worldView.setQuality(QUALITY[this.settings.quality]);
       this.effects = new Effects(this.stage.scene, this.map, QUALITY[this.settings.quality].particles);
@@ -202,11 +204,16 @@ class Game implements Host {
     const ids = [...new Set(cars)];
     this.templates.clear();
     let n = 0;
-    await Promise.all([this.stage.setSky(sky, this.map), ...ids.map((id) => loadCar(carById(id)).then((t) => {
+    await Promise.all([this.stage.setSky(this.skyOf(light), this.map), ...ids.map((id) => loadCar(carById(id)).then((t) => {
         this.templates.set(id, t);
         this.screens.loading('Rolling out the cars', 0.6 + (0.3 * ++n) / ids.length);
       }))]);
     return token === this.startToken;
+  }
+
+  /** The light asked for, or the one the map was made for. */
+  private skyOf(light: string): SkyName {
+    return light === 'auto' || !LIGHTS.some((l) => l[0] === light) ? (this.map?.def.sky ?? 'day') : (light as SkyName);
   }
 
   private async begin(mode: Mode): Promise<void> {
@@ -218,7 +225,7 @@ class Game implements Host {
       if (mode === 'free') {
         // Everyday cars and a few exotic ones share the roads; more models than that is a long wait.
         this.locals = [...shuffle(CARS.filter((c) => groupOf(c) === 'own')).slice(0, 3), ...shuffle(CARS.filter((c) => groupOf(c) !== 'own')).slice(0, 3)].map((c) => c.id);
-        if (!(await this.prepare(s.map, [s.car, ...this.locals], s.sky as SkyName))) return;
+        if (!(await this.prepare(s.map, [s.car, ...this.locals], s.sky))) return;
         this.beginFree();
       } else {
         const def = circuitById(s.circuit);
@@ -228,7 +235,7 @@ class Game implements Host {
         const car2 = carById(s.car2);
         const entries: Entry[] = [...ai, { id: 1, name: mode === 'split' ? 'Player 1' : s.name || 'You', car: s.car, paint: this.paintOf(s.car), skill: null }];
         if (mode === 'split') entries.push({ id: 2, name: 'Player 2', car: car2.id, paint: car2.paints[1 % car2.paints.length]!, skill: null });
-        if (!(await this.prepare(def.map, entries.map((e) => e.car), (MAPS.find((m) => m.id === def.map)?.sky ?? 'day') as SkyName))) return;
+        if (!(await this.prepare(def.map, entries.map((e) => e.car)))) return;
         this.circuit = buildCircuit(this.map!, def);
         const session = new RaceSession(this.map!, this.circuit, entries, { mode: mode === 'trial' ? 'trial' : 'race', laps: s.laps, countdown: mode === 'trial' ? 0.4 : 5, repairs: s.repairs });
         this.race = session;
@@ -283,7 +290,7 @@ class Game implements Host {
   dress(v: Vehicle, paint: string, name: string, id: number, tpl = this.templates.get(v.spec.id)): Car {
     if (!tpl) throw new Error(`${v.spec.name} is not loaded`);
     const view = new CarView(this.stage.scene, v, tpl, paint, QUALITY[this.settings.quality].lod);
-    view.setLights(this.settings.sky === 'dusk' && this.mode === 'free');
+    view.setLights(this.stage.lamps > 0.5);
     if (this.beams) view.setDebug(true);
     return { v, view, spec: v.spec, paint, name, id };
   }
@@ -350,7 +357,7 @@ class Game implements Host {
   private laneStart(lane: Lane, minDistPlayer: number): { x: number; y: number; z: number; yaw: number; idx: number } | null {
     const P = this.player?.v.frame;
     for (let attempt = 0; attempt < 30; attempt++) {
-      const idx = Math.floor(Math.random() * (lane.closed ? lane.n : lane.n - 40));
+      const idx = lane.closed ? Math.floor(Math.random() * lane.n) : 12 + Math.floor(Math.random() * Math.max(1, lane.n - 60));
       const x = lane.pts[idx * 3]!,
         z = lane.pts[idx * 3 + 2]!;
       const j = Math.min(lane.n - 1, idx + 2);
@@ -812,8 +819,9 @@ class Game implements Host {
     } else if (what === 'sky') {
       this.settings.sky = arg;
       this.save();
-      void this.stage.setSky(arg as SkyName, this.map);
-      for (const c of this.everyCar()) c.view.setLights(arg === 'dusk');
+      void this.stage.setSky(this.skyOf(arg), this.map).then(() => {
+        for (const c of this.everyCar()) c.view.setLights(this.stage.lamps > 0.5);
+      });
     } else if (what === 'abs') v.abs = !v.abs;
     else if (what === 'tcs') v.tcs = !v.tcs;
     else if (what === 'esc') v.esc = !v.esc;
@@ -917,7 +925,7 @@ class Game implements Host {
       const f = s.car.v.frame;
       this.stage.aim(f.ox, f.oy, f.oz, s.cam.cam);
       seeCar(f.ox, f.oy + 0.3, f.oz, s.cam.cam);
-      r.render(this.stage.scene, s.cam.cam);
+      this.stage.freshen((on) => this.worldView?.bake(on), () => r.render(this.stage.scene, s.cam.cam));
     }
   }
 

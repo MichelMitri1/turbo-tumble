@@ -163,7 +163,7 @@ export const GAMES: GameEntry[] = [
   {
     id: 'crumple-zone',
     title: 'Crumple Zone',
-    tagline: 'Contact racing and crash sandbox with 53 cars that really bend. Race three circuits alone, split-screen or online with up to eight, or wreck things in free drive.',
+    tagline: 'Contact racing and crash sandbox with 53 cars that really bend and six big maps to drive. Race six circuits alone, split-screen or online with up to eight, or wreck things in free drive.',
     href: '/crumple-zone/',
     tags: ['Racing', 'Soft-body crashes', 'Split-screen', 'Online · LAN', '1–8 players'],
     art: { image: '/assets/hub/crumple-zone.webp', emoji: '💥', from: '#ff7a1a', to: '#1b1f26' },

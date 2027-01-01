@@ -4,14 +4,16 @@
  * the look, and every lookup is broken up so the tiling does not show from a moving car.
  */
 import * as THREE from 'three';
-import type { BuiltMap } from '../world/mapgen';
+import type { YardKind } from '../world/kit';
+import type { Biome, BuiltMap } from '../world/mapgen';
 
 const texCache = new Map<string, THREE.Texture>();
 export function tex(name: string, srgb = true): THREE.Texture {
   const key = name + srgb;
   let t = texCache.get(key);
   if (!t) {
-    t = new THREE.TextureLoader().load(`/assets/fps/tex/${name}.webp`);
+    // '+name': one of this game's own ground scans.
+    t = new THREE.TextureLoader().load(name[0] === '+' ? `/assets/crumple/world/${name.slice(1)}.webp` : `/assets/fps/tex/${name}.webp`);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -114,20 +116,44 @@ function custom(params: THREE.MeshStandardMaterialParameters, key: string, unifo
 const T = (name: string, srgb = true) => ({ value: tex(name, srgb) });
 
 // ------------------------------------------------------------------ terrain
+interface Look {
+  /** Grass, dirt, bedrock, fourth ground (sand or snow), floor under trees. */
+  tex: [string, string, string, string, string];
+  grass: [string, string];
+  dirt: [string, string];
+  stones: [string, string];
+  cliff: [string, string];
+  fourth: [string, string];
+  floor: [string, string];
+}
+const v3 = (a: number, b: number, c: number) => `vec3(${a.toFixed(4)}, ${b.toFixed(4)}, ${c.toFixed(4)})`;
+const LOOKS: Record<Biome, Look> = {
+  green: { tex: ['+meadow', 'dirt', '+crag', '+beach', '+forest'], grass: [v3(0.058, 0.082, 0.02), v3(0.16, 0.148, 0.052)], dirt: [v3(0.125, 0.092, 0.058), v3(0.21, 0.165, 0.11)], stones: [v3(0.17, 0.155, 0.135), v3(0.27, 0.25, 0.22)], cliff: [v3(0.13, 0.115, 0.1), v3(0.26, 0.235, 0.205)], fourth: [v3(0.26, 0.215, 0.145), v3(0.36, 0.31, 0.22)], floor: [v3(0.07, 0.055, 0.03), v3(0.115, 0.092, 0.05)] },
+  alpine: { tex: ['+meadow', '+leafy', '+crag', 'snow', '+forest'], grass: [v3(0.05, 0.078, 0.02), v3(0.125, 0.128, 0.044)], dirt: [v3(0.115, 0.088, 0.055), v3(0.19, 0.15, 0.1)], stones: [v3(0.16, 0.15, 0.135), v3(0.26, 0.245, 0.22)], cliff: [v3(0.105, 0.1, 0.095), v3(0.25, 0.24, 0.225)], fourth: [v3(0.24, 0.2, 0.14), v3(0.34, 0.295, 0.21)], floor: [v3(0.062, 0.046, 0.026), v3(0.105, 0.08, 0.044)] },
+  city: { tex: ['+meadow', 'dirt', '+crag', '+beach', '+leafy'], grass: [v3(0.055, 0.088, 0.022), v3(0.125, 0.135, 0.045)], dirt: [v3(0.13, 0.105, 0.075), v3(0.2, 0.17, 0.125)], stones: [v3(0.17, 0.16, 0.145), v3(0.25, 0.24, 0.22)], cliff: [v3(0.12, 0.115, 0.105), v3(0.25, 0.235, 0.215)], fourth: [v3(0.3, 0.255, 0.18), v3(0.42, 0.365, 0.27)], floor: [v3(0.085, 0.066, 0.038), v3(0.13, 0.1, 0.055)] },
+  desert: { tex: ['+playa', '+redsand', '+strata', 'sand', '+redsand'], grass: [v3(0.47, 0.34, 0.225), v3(0.6, 0.46, 0.33)], dirt: [v3(0.31, 0.142, 0.072), v3(0.43, 0.232, 0.128)], stones: [v3(0.34, 0.165, 0.09), v3(0.48, 0.29, 0.18)], cliff: [v3(0.25, 0.092, 0.048), v3(0.5, 0.265, 0.15)], fourth: [v3(0.43, 0.24, 0.13), v3(0.58, 0.38, 0.225)], floor: [v3(0.27, 0.14, 0.075), v3(0.34, 0.19, 0.105)] },
+  coast: { tex: ['+meadow', '+pebbles', '+limestone', '+beach', '+leafy'], grass: [v3(0.105, 0.108, 0.036), v3(0.235, 0.2, 0.088)], dirt: [v3(0.24, 0.195, 0.135), v3(0.36, 0.3, 0.215)], stones: [v3(0.3, 0.265, 0.21), v3(0.42, 0.38, 0.31)], cliff: [v3(0.3, 0.235, 0.165), v3(0.5, 0.43, 0.34)], fourth: [v3(0.44, 0.36, 0.25), v3(0.56, 0.48, 0.35)], floor: [v3(0.115, 0.092, 0.05), v3(0.18, 0.145, 0.082)] },
+  winter: { tex: ['+snow', '+forest', '+crag', '+snow', '+snow'], grass: [v3(0.66, 0.7, 0.78), v3(0.8, 0.83, 0.88)], dirt: [v3(0.19, 0.17, 0.15), v3(0.5, 0.5, 0.52)], stones: [v3(0.3, 0.3, 0.31), v3(0.52, 0.53, 0.56)], cliff: [v3(0.075, 0.078, 0.086), v3(0.2, 0.2, 0.21)], fourth: [v3(0.7, 0.74, 0.81), v3(0.84, 0.87, 0.92)], floor: [v3(0.5, 0.53, 0.58), v3(0.66, 0.69, 0.74)] },
+};
+
 export function terrainMaterial(map: BuiltMap): THREE.MeshStandardMaterial {
-  const desert = map.def.id === 'redmesa',
-    snow = map.def.id === 'pinecrest';
+  const b = map.def.biome,
+    L = LOOKS[b],
+    desert = b === 'desert',
+    snowy = b === 'winter',
+    peaks = b === 'alpine';
+  const mixc = (c: [string, string], t: string) => `mix(${c[0]}, ${c[1]}, ${t})`;
   return custom(
     { roughness: 0.96, metalness: 0 },
-    `terrain-${desert ? 'desert' : snow ? 'snow' : 'green'}`,
+    `terrain-${b}`,
     {
-      tGrass: T(desert ? 'sand' : 'grass'), tDirt: T(desert ? 'sand' : 'dirt'), tRock: T('concrete'), tFourth: T(snow ? 'snow' : 'sand'), tStones: T('gravel'),
-      nGrass: T('grass_n', false), nStones: T('gravel_n', false), nRock: T('concrete_n', false),
+      tGrass: T(L.tex[0]), tDirt: T(L.tex[1]), tRock: T(L.tex[2]), tFourth: T(L.tex[3]), tFloor: T(L.tex[4]), tStones: T('gravel'),
+      nGrass: T(L.tex[0][0] === '+' ? `${L.tex[0]}_n` : 'grass_n', false), nStones: T('gravel_n', false), nFourth: T(L.tex[3][0] === '+' ? `${L.tex[3]}_n` : 'sand_n', false),
     },
     {
-      vHead: 'attribute vec4 splat;\nvarying vec4 vSplat;\nvarying vec3 vWNor;',
-      vMain: 'vSplat = splat;\nvWNor = normal;',
-      fHead: 'uniform sampler2D tGrass, tDirt, tRock, tFourth, tStones, nGrass, nStones, nRock;\nvarying vec4 vSplat;\nvarying vec3 vWNor;',
+      vHead: 'attribute vec4 splat;\nattribute float wood;\nvarying vec4 vSplat;\nvarying vec3 vWNor;\nvarying float vWood;',
+      vMain: 'vSplat = splat;\nvWNor = normal;\nvWood = wood;',
+      fHead: 'uniform sampler2D tGrass, tDirt, tRock, tFourth, tFloor, tStones, nGrass, nStones, nFourth;\nvarying vec4 vSplat;\nvarying vec3 vWNor;\nvarying float vWood;',
       color: /* glsl */ `{
         vec2 p = vWPos.xz, dx = dFdx(p), dy = dFdy(p);
         float dist = length(vWPos - cameraPosition);
@@ -141,53 +167,65 @@ export function terrainMaterial(map: BuiltMap): THREE.MeshStandardMaterial {
         vec3 c = vec3(0.0);
         vec2 b = vec2(0.0);
         float nk = 1.0 - smoothstep(12.0, 60.0, dist);
+        float up = normalize(vWNor).y;
         if (w.x > 0.01) {
           vec3 g = mix(grain(tGrass, p * 0.23, dx * 0.23, dy * 0.23, n2), grain(tGrass, p * 0.037, dx * 0.037, dy * 0.037, n1), 0.35 + 0.4 * far);
-          ${desert
-            ? 'vec3 t = mix(vec3(0.36, 0.17, 0.085), vec3(0.47, 0.27, 0.15), n1);'
-            : 'vec3 t = mix(vec3(0.062, 0.088, 0.022), vec3(0.150, 0.142, 0.052), smoothstep(0.25, 0.85, n1 * 0.7 + n2 * 0.4));'}
-          c += w.x * t * mix(vec3(1.0), g, 0.62);
-          b += w.x * (noTile(nGrass, p * 0.23, dx * 0.23, dy * 0.23, n2).xy - 0.5) * 1.1;
+          vec3 t = ${mixc(L.grass, snowy ? 'n1 * 0.5 + n3 * 0.5' : 'smoothstep(0.25, 0.85, n1 * 0.7 + n2 * 0.4)')};
+          t *= mix(vec3(1.0), g, ${snowy ? '0.35' : '0.62'});
+          // Needles and leaves under the trees.
+          float fl = smoothstep(0.25, 0.75, vWood + (n3 - 0.5) * 0.5);
+          if (fl > 0.01) t = mix(t, ${mixc(L.floor, 'n3')} * mix(vec3(1.0), grain(tFloor, p * 0.3, dx * 0.3, dy * 0.3, n2), 0.8), fl * ${snowy ? '0.6' : '0.9'});
+          c += w.x * t;
+          b += w.x * (noTile(nGrass, p * 0.23, dx * 0.23, dy * 0.23, n2).xy - 0.5) * ${snowy ? '0.7' : '1.1'};
         }
         if (w.y > 0.01) {
           vec3 g = mix(grain(tDirt, p * 0.26, dx * 0.26, dy * 0.26, n2), grain(tStones, p * 0.2, dx * 0.2, dy * 0.2, n3), 0.35);
-          ${desert
-            ? 'vec3 t = mix(vec3(0.33, 0.145, 0.07), vec3(0.46, 0.25, 0.135), n1 * 0.6 + n2 * 0.4);'
-            : 'vec3 t = mix(vec3(0.125, 0.092, 0.058), vec3(0.21, 0.165, 0.11), n2);'}
+          vec3 t = ${mixc(L.dirt, 'n1 * 0.4 + n2 * 0.6')};
           c += w.y * t * mix(vec3(1.0), g, 0.7);
           b += w.y * (noTile(nStones, p * 0.2, dx * 0.2, dy * 0.2, n3).xy - 0.5) * 0.8;
         }
         if (w.z > 0.01) {
           // Loose stone on the flat, bedrock on the side: projected sideways so it never smears.
-          float steep = smoothstep(0.86, 0.62, normalize(vWNor).y);
-          vec3 flat_ = grain(tStones, p * 0.26, dx * 0.26, dy * 0.26, n3) * ${desert ? 'mix(vec3(0.36, 0.17, 0.09), vec3(0.50, 0.31, 0.19), n2)' : 'mix(vec3(0.17, 0.155, 0.135), vec3(0.27, 0.25, 0.22), n2)'};
+          float steep = smoothstep(0.88, 0.66, up);
+          vec3 flat_ = grain(tStones, p * 0.26, dx * 0.26, dy * 0.26, n3) * ${mixc(L.stones, 'n2')};
           vec3 side = vec3(0.0);
           if (steep > 0.01) {
             vec3 q = vWPos;
-            vec2 u = abs(vWNor.x) > abs(vWNor.z) ? q.zy : q.xy;
-            vec2 ux = dFdx(q.zy), uy = dFdy(q.zy);
-            vec3 rg = 0.5 * (textureGrad(tRock, u * vec2(0.05, 0.11), ux * 0.08, uy * 0.08).rgb + textureGrad(tRock, u.yx * 0.021 + 0.37, ux * 0.021, uy * 0.021).rgb) / mean(tRock);
+            bool zy = abs(vWNor.x) > abs(vWNor.z);
+            vec2 u = zy ? q.zy : q.xy;
+            vec2 ux = zy ? dFdx(q.zy) : dFdx(q.xy), uy = zy ? dFdy(q.zy) : dFdy(q.xy);
             ${desert
-              ? `float y = q.y + 5.0 * (n2 - 0.5) + 1.6 * (n3 - 0.5);
+              ? `vec3 rg = 0.5 * (textureGrad(tRock, u / 9.0, ux / 9.0, uy / 9.0).rgb + textureGrad(tRock, u / 31.0 + 0.37, ux / 31.0, uy / 31.0).rgb) / mean(tRock);
+            float y = q.y + 5.0 * (n2 - 0.5) + 1.6 * (n3 - 0.5);
             float band = texture2D(tNoise, vec2(0.13, y / 46.0)).g, fine = texture2D(tNoise, vec2(0.61, y / 30.0)).b;
-            side = mix(vec3(0.27, 0.10, 0.052), vec3(0.50, 0.27, 0.155), smoothstep(0.3, 0.72, band)) * (0.72 + 0.5 * fine);
+            side = ${mixc(L.cliff, 'smoothstep(0.3, 0.72, band)')} * (0.72 + 0.5 * fine);
             float gully = texture2D(tNoise, u.xx * vec2(0.021, 0.0) + vec2(0.0, 0.4)).b;
-            side *= mix(vec3(1.0), rg, 0.55) * (0.72 + 0.45 * gully);`
-              : `float seam = texture2D(tNoise, u * vec2(0.012, 0.05)).b;
-            side = mix(vec3(0.115, 0.108, 0.10), vec3(0.27, 0.255, 0.235), seam) * mix(vec3(1.0), rg, 0.8);`}
+            side *= mix(vec3(1.0), rg, 0.7) * (0.72 + 0.45 * gully);`
+              : `vec3 rg = 0.5 * (textureGrad(tRock, u / 8.0, ux / 8.0, uy / 8.0).rgb + textureGrad(tRock, u / 27.0 + 0.37, ux / 27.0, uy / 27.0).rgb) / mean(tRock);
+            float seam = texture2D(tNoise, u * vec2(0.012, 0.03)).b;
+            side = ${mixc(L.cliff, 'seam')} * mix(vec3(1.0), rg, 0.9);`}
           }
-          c += w.z * mix(flat_, side, steep);
+          vec3 rock = mix(flat_, side, steep);
+          ${snowy || peaks ? `// Snow holds on ledges.
+          float ledge = smoothstep(0.62, 0.8, up + (n3 - 0.5) * 0.3)${peaks ? ' * smoothstep(120.0, 190.0, vWPos.y + (n2 - 0.5) * 60.0)' : ''};
+          rock = mix(rock, vec3(0.74, 0.78, 0.85), ledge);` : ''}
+          c += w.z * rock;
           b += w.z * (noTile(nStones, p * 0.26, dx * 0.26, dy * 0.26, n3).xy - 0.5) * 1.2 * (1.0 - steep);
         }
         if (w.w > 0.01) {
           vec3 g = mix(grain(tFourth, p * 0.21, dx * 0.21, dy * 0.21, n2), grain(tFourth, p * 0.043, dx * 0.043, dy * 0.043, n1), 0.4);
-          vec3 t = ${snow ? 'vWPos.y > 60.0 ? vec3(0.78, 0.82, 0.88) : mix(vec3(0.26, 0.215, 0.145), vec3(0.36, 0.31, 0.22), n2)' : 'mix(vec3(0.44, 0.27, 0.15), vec3(0.60, 0.42, 0.26), n1 * 0.5 + n2 * 0.5)'};
-          // Wind ripples in the dunes.
-          float r = sin(dot(p, vec2(5.1, 2.2)) + n3 * 9.0 + n2 * 14.0);
-          c += w.w * t * mix(vec3(1.0), g, 0.6) * (1.0 + 0.05 * r * nk);
-          b += w.w * vec2(0.92, 0.4) * cos(dot(p, vec2(5.1, 2.2)) + n3 * 9.0 + n2 * 14.0) * ${snow ? '0.0' : '0.13'};
+          vec3 t = ${peaks ? `vWPos.y > 70.0 ? vec3(0.76, 0.8, 0.87) : ${mixc(L.fourth, 'n2')}` : mixc(L.fourth, 'n1 * 0.5 + n2 * 0.5')};
+          ${desert ? `// Wind ripples in the dunes.
+          float ph = dot(p, vec2(5.1, 2.2)) + n3 * 9.0 + n2 * 14.0;
+          t *= 1.0 + 0.05 * sin(ph) * nk;
+          b += w.w * vec2(0.92, 0.4) * cos(ph) * 0.13;` : 'b += w.w * (noTile(nFourth, p * 0.21, dx * 0.21, dy * 0.21, n2).xy - 0.5) * 0.8;'}
+          c += w.w * t * mix(vec3(1.0), g, ${snowy || peaks ? '0.4' : '0.6'});
         }
         c *= 0.86 + 0.28 * n3;
+        // Trees keep the light off the ground.
+        c *= 1.0 - 0.32 * vWood;
+        ${map.hf.water > -1e8 ? `// Wet along the shore.
+        c *= 1.0 - 0.45 * smoothstep(1.0, 0.1, vWPos.y - ${map.hf.water.toFixed(2)} + (n3 - 0.5) * 0.5);` : ''}
         bumpXZ = vec3(b.x, 0.0, b.y) * nk;
         diffuseColor.rgb = c;
       }`,
@@ -206,14 +244,14 @@ export function padMaterial(kind: 'concrete' | 'asphalt' | 'dirt'): THREE.MeshSt
         vec2 s = p / 6.0, id = floor(s), f = abs(fract(s) - 0.5);
         float slab = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453);
         vec3 g = clamp(grain(tMain, p * 0.19 + slab * 7.0, dx * 0.19, dy * 0.19, n2), 0.78, 1.25);
-        vec3 c = mix(vec3(0.285, 0.278, 0.262), vec3(0.365, 0.358, 0.34), n1 * 0.55 + slab * 0.45) * mix(vec3(1.0), g, 0.75);
+        vec3 c = mix(vec3(0.285, 0.278, 0.262), vec3(0.365, 0.358, 0.34), n1 * 0.55 + slab * 0.45) * mix(vec3(1.0), g, 0.34);
         // Sealed joints, thinner than a pixel far away.
         float d = (0.5 - max(f.x, f.y)) * 6.0, w = max(length(dx) + length(dy), 0.012);
         float j = (1.0 - smoothstep(0.018, 0.018 + w, d)) * min(1.0, 0.03 / w + 0.12);
         c *= 1.0 - 0.72 * j;
         c *= 1.0 - 0.16 * (1.0 - smoothstep(0.0, 0.5, d)) * n3;
         // Oil and rubber.
-        c *= 1.0 - 0.34 * smoothstep(0.66, 0.92, n2 * 0.6 + n3 * 0.45);
+        c *= 1.0 - 0.22 * smoothstep(0.66, 0.92, n2 * 0.6 + n3 * 0.45);
         float dist = length(vWPos - cameraPosition);
         vec2 b = (noTile(nMain, p * 0.19, dx * 0.19, dy * 0.19, n2).xy - 0.5) * 0.35;
         bumpXZ = vec3(b.x, 0.0, b.y) * (1.0 - smoothstep(10.0, 45.0, dist));
@@ -230,6 +268,89 @@ export function padMaterial(kind: 'concrete' | 'asphalt' | 'dirt'): THREE.MeshSt
         diffuseColor.rgb = c;
       }`;
   return custom({ roughness: kind === 'asphalt' ? 0.88 : 0.93, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }, `pad-${kind}`, { tMain: T(kind), nMain: T(`${kind}_n`, false) }, { fHead: 'uniform sampler2D tMain, nMain;', color });
+}
+
+// ------------------------------------------------------------------ yards
+/** Yards carry `yard` = (metres along, metres across, distance from the edge). */
+const YV = { vHead: 'attribute vec3 yard;\nvarying vec3 vYard;', vMain: 'vYard = yard;' };
+export const SOFT_YARD = new Set<YardKind>(['gravel', 'dirt', 'lawn', 'sand', 'field', 'crop', 'ice']);
+/** `raised`: a bed laid on paving, which has a stone kerb instead of a ragged edge. */
+export function yardMaterial(kind: YardKind, biome: Biome, raised = false): THREE.MeshStandardMaterial {
+  const L = LOOKS[biome],
+    desert = biome === 'desert',
+    winter = biome === 'winter';
+  const soft = SOFT_YARD.has(kind);
+  const head = 'uniform sampler2D tMain, nMain;\nvarying vec3 vYard;\nfloat wet = 0.0;';
+  const pre = `vec2 p = vYard.xy, dx = dFdx(p), dy = dFdy(p);
+    float n1 = texture2D(tNoise, vWPos.xz / 150.0).r, n2 = texture2D(tNoise, vWPos.xz / 43.0).g, n3 = texture2D(tNoise, vWPos.xz / 11.0).b;
+    float dist = length(vWPos - cameraPosition);
+    vec3 c = vec3(0.3);
+    vec2 b = vec2(0.0);`;
+  const post = `bumpXZ = vec3(b.x, 0.0, b.y) * (1.0 - smoothstep(9.0, 42.0, dist));
+    ${winter && kind !== 'ice' ? 'c = mix(c, vec3(0.72, 0.76, 0.83), smoothstep(0.5, 0.75, n2 * 0.6 + n3 * 0.5 + 0.35 * smoothstep(1.6, 0.0, vYard.z)));' : ''}
+    diffuseColor.rgb = c;
+    ${raised ? 'float kw = 0.17 + min(0.1, fwidth(vYard.z)); diffuseColor.rgb = mix(vec3(0.3, 0.295, 0.28) * (0.8 + 0.4 * n3), diffuseColor.rgb * smoothstep(0.0, 0.5, vYard.z + 0.12), smoothstep(kw - 0.03, kw, vYard.z));' : kind === 'ice' ? 'diffuseColor.a = smoothstep(0.25, 0.75, vYard.z / 13.0 + (n3 - 0.5) * 0.9 + (n2 - 0.5) * 1.8);' : soft ? 'diffuseColor.a = smoothstep(0.1, 0.75, vYard.z / 1.5 + (n3 - 0.5) * 1.1);' : ''}`;
+  const photo = (scale: number, tint: string, mixed = 0.85, bump = 0.8) => `vec3 g = noTile(tMain, p * ${scale}, dx * ${scale}, dy * ${scale}, n2).rgb;
+    c = mix(mean(tMain), g, ${mixed}) * ${tint};
+    b = (noTile(nMain, p * ${scale}, dx * ${scale}, dy * ${scale}, n2).xy - 0.5) * ${bump.toFixed(2)};`;
+  const plain = (scale: number, tint: string, bump = 0.8) => `vec3 g = texture2D(tMain, p * ${scale}).rgb;
+    c = g * ${tint} * (0.8 + 0.4 * n3);
+    b = (texture2D(nMain, p * ${scale}).xy - 0.5) * ${bump.toFixed(2)};`;
+  const bodies: Record<YardKind, [string, string]> = {
+    asphalt: ['asphalt', `vec3 g = clamp(grain(tMain, p * 0.27, dx * 0.27, dy * 0.27, n2), 0.6, 1.5);
+      c = mix(vec3(0.055, 0.056, 0.059), vec3(0.105, 0.105, 0.104), n1 * 0.5 + n3 * 0.4) * g;
+      c *= 1.0 - 0.3 * smoothstep(0.62, 0.9, n3 * 0.6 + n2 * 0.4);
+      b = (noTile(nMain, p * 0.27, dx * 0.27, dy * 0.27, n2).xy - 0.5) * 0.6;`],
+    runoff: ['asphalt', `vec3 g = clamp(grain(tMain, p * 0.27, dx * 0.27, dy * 0.27, n2), 0.7, 1.4);
+      float s = smoothstep(0.42, 0.44, abs(fract((p.x + p.y) / 7.0) - 0.5) * 2.0);
+      c = mix(vec3(0.075, 0.115, 0.19), vec3(0.09, 0.09, 0.092), s) * g * (0.8 + 0.35 * n3);`],
+    concrete: ['concrete', `vec2 s = p / 5.0, id = floor(s), f = abs(fract(s) - 0.5);
+      float slab = fract(sin(dot(id + floor(vWPos.xz / 400.0), vec2(12.9898, 78.233))) * 43758.5453);
+      vec3 g = clamp(grain(tMain, p * 0.19 + slab * 7.0, dx * 0.19, dy * 0.19, n2), 0.75, 1.28);
+      c = mix(vec3(0.27, 0.262, 0.245), vec3(0.36, 0.352, 0.333), n1 * 0.5 + slab * 0.5) * mix(vec3(1.0), g, 0.34);
+      float d = (0.5 - max(f.x, f.y)) * 5.0, w = max(length(dx) + length(dy), 0.012);
+      c *= 1.0 - 0.7 * (1.0 - smoothstep(0.018, 0.018 + w, d)) * min(1.0, 0.03 / w + 0.12);
+      c *= 1.0 - 0.22 * smoothstep(0.62, 0.9, n2 * 0.5 + n3 * 0.5);
+      b = (noTile(nMain, p * 0.19, dx * 0.19, dy * 0.19, n2).xy - 0.5) * 0.35;`],
+    gravel: ['gravel', `vec3 g = grain(tMain, p * 0.3, dx * 0.3, dy * 0.3, n3);
+      c = mix(${L.stones[0]}, ${L.stones[1]}, n2) * mix(vec3(1.0), g, 0.85);
+      b = (noTile(nMain, p * 0.3, dx * 0.3, dy * 0.3, n3).xy - 0.5);`],
+    dirt: [desert ? '+redsand' : 'dirt', `vec3 g = grain(tMain, p * 0.3, dx * 0.3, dy * 0.3, n2);
+      c = mix(${L.dirt[0]}, ${L.dirt[1]}, n2 * 0.5 + n3 * 0.5) * mix(vec3(1.0), g, 0.85);
+      c *= 1.0 - 0.16 * smoothstep(0.55, 0.8, n3);
+      b = (noTile(nMain, p * 0.3, dx * 0.3, dy * 0.3, n2).xy - 0.5) * 0.9;`],
+    lawn: ['+meadow', `vec3 g = grain(tMain, p * 0.3, dx * 0.3, dy * 0.3, n2);
+      float mow = smoothstep(0.46, 0.54, abs(fract(p.x / 3.6) - 0.5) * 2.0);
+      c = mix(vec3(0.052, 0.098, 0.022), vec3(0.082, 0.128, 0.034), n1 * 0.5 + 0.35 * mow) * mix(vec3(1.0), g, 0.6);
+      b = (noTile(nMain, p * 0.3, dx * 0.3, dy * 0.3, n2).xy - 0.5) * 0.9;`],
+    flags: ['+flags', plain(0.33, 'vec3(1.35)')],
+    pavers: ['+pavers', plain(0.4, 'vec3(1.5)')],
+    setts: ['+setts', plain(0.4, 'vec3(0.8)')],
+    sand: ['+beach', photo(0.24, desert ? 'vec3(1.5, 1.15, 0.8)' : 'vec3(1.6, 1.5, 1.35)', 0.8)],
+    field: ['+furrows', plain(0.2, desert ? 'vec3(2.4, 1.6, 1.5)' : 'vec3(1.35)', 1.3)],
+    crop: ['+furrows', `vec3 g = texture2D(tMain, p * 0.2).rgb / mean(tMain);
+      float row = 0.5 + 0.5 * cos(p.x * 7.854);
+      float leaf = texture2D(tNoise, p / 1.7).a * 0.6 + n3 * 0.4;
+      vec3 plants = mix(vec3(0.05, 0.095, 0.018), vec3(0.20, 0.19, 0.05), n1) * (0.6 + 0.9 * leaf);
+      c = mix(vec3(0.12, 0.088, 0.052) * g, plants, smoothstep(0.15, 0.6, row + leaf - 0.55 + smoothstep(20.0, 90.0, dist) * 0.3));
+      b.x = sin(p.x * 7.854) * 0.5;`],
+    boards: ['+boards', plain(0.45, 'vec3(1.7, 1.55, 1.35)', 1)],
+    ice: ['+snow', `vec3 g = grain(tMain, p * 0.12, dx * 0.12, dy * 0.12, n2);
+      float crack = 1.0 - smoothstep(0.0, 0.03, abs(texture2D(tNoise, p / 37.0).b - 0.5));
+      crack = max(crack, 1.0 - smoothstep(0.0, 0.02, abs(texture2D(tNoise, p.yx / 23.0 + 0.3).a - 0.5)));
+      float dust = smoothstep(0.42, 0.7, n2 * 0.5 + n3 * 0.5);
+      c = mix(vec3(0.20, 0.33, 0.42), vec3(0.42, 0.55, 0.63), n1) + 0.12 * crack;
+      c = mix(c, vec3(0.74, 0.79, 0.86) * g, dust * 0.85);
+      wet = (1.0 - dust) * 0.72;`],
+  };
+  const [t, body] = bodies[kind];
+  const scan = t[0] === '+';
+  return custom(
+    { roughness: kind === 'asphalt' || kind === 'runoff' ? 0.88 : 0.95, transparent: soft, depthWrite: !soft, polygonOffset: true, polygonOffsetFactor: raised ? -2.5 : soft ? -1 : -1.5, polygonOffsetUnits: raised ? -8 : soft ? -2 : -3 },
+    `yard-${kind}-${biome}${raised ? '-raised' : ''}`,
+    { tMain: T(t), nMain: T(scan ? `${t}_n` : `${t}_n`, false) },
+    { ...YV, fHead: head, color: `{\n${pre}\n${body}\n${post}\n}`, rough: 'roughnessFactor -= wet;' },
+  );
 }
 
 // ------------------------------------------------------------------ roads
@@ -280,20 +401,23 @@ export function asphaltMaterial(): THREE.MeshStandardMaterial {
   });
 }
 
-export function dirtRoadMaterial(desert: boolean): THREE.MeshStandardMaterial {
-  return custom({ roughness: 0.97, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, `dirtroad-${desert}`, { tMain: T('dirt'), nMain: T('gravel_n', false), tSide: T('gravel') }, {
+export function dirtRoadMaterial(biome: Biome): THREE.MeshStandardMaterial {
+  const L = LOOKS[biome];
+  return custom({ roughness: biome === 'winter' ? 0.62 : 0.97, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }, `dirtroad-${biome}`, { tMain: T(biome === 'desert' ? '+redsand' : 'dirt'), nMain: T('gravel_n', false), tSide: T('gravel') }, {
     ...ROAD_V,
     fHead: ROAD_F,
     color: /* glsl */ `{
       vec2 p = vRoad.xy, dx = dFdx(p), dy = dFdy(p);
       float n2 = texture2D(tNoise, vWPos.xz / 47.0).g, n3 = texture2D(tNoise, vWPos.xz / 9.0).b;
       vec3 g = mix(grain(tMain, p * 0.3, dx * 0.3, dy * 0.3, n2), grain(tSide, p * 0.22, dx * 0.22, dy * 0.22, n3), 0.4);
-      vec3 c = ${desert ? 'mix(vec3(0.36, 0.175, 0.095), vec3(0.50, 0.30, 0.18), n2)' : 'mix(vec3(0.16, 0.12, 0.076), vec3(0.25, 0.195, 0.13), n2)'} * mix(vec3(1.0), g, 0.8);
+      vec3 c = mix(${L.dirt[0]}, ${L.dirt[1]}, n2) * 1.14 * mix(vec3(1.0), g, 0.8);
       // Packed wheel tracks, loose stuff thrown to the edges.
       float line = vRoad.w < 900.0 ? vRoad.w : 0.0;
       float u = abs(vRoad.x - line);
       float track = exp(-sq((u - 0.85) / (vRoad.w < 900.0 ? 0.75 : 0.32))) * (0.6 + 0.6 * n3);
-      c *= 1.0 + 0.16 * track - 0.14 * exp(-u * u * 7.0);
+      ${biome === 'winter' ? `// Ploughed snow, polished to ice in the tracks.
+      c = mix(vec3(0.5, 0.56, 0.63), vec3(0.66, 0.71, 0.77), n2 * 0.6 + n3 * 0.4) * mix(vec3(1.0), g, 0.3);
+      c = mix(c, vec3(0.36, 0.45, 0.53), clamp(track * 0.7 + 0.35 * smoothstep(0.55, 0.75, n2), 0.0, 0.8));` : 'c *= 1.0 + 0.16 * track - 0.14 * exp(-u * u * 7.0);'}
       float dist = length(vWPos - cameraPosition);
       vec2 b = (noTile(nMain, p * 0.22, dx * 0.22, dy * 0.22, n3).xy - 0.5) * (0.9 - 0.5 * track);
       bumpXZ = vec3(b.x, 0.0, b.y) * (1.0 - smoothstep(8.0, 40.0, dist));
@@ -303,15 +427,16 @@ export function dirtRoadMaterial(desert: boolean): THREE.MeshStandardMaterial {
   });
 }
 
-export function shoulderMaterial(desert: boolean): THREE.MeshStandardMaterial {
-  return custom({ roughness: 0.96, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }, `shoulder-${desert}`, { tMain: T('gravel'), nMain: T('gravel_n', false), tSide: T('dirt') }, {
+export function shoulderMaterial(biome: Biome): THREE.MeshStandardMaterial {
+  const L = LOOKS[biome];
+  return custom({ roughness: 0.96, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }, `shoulder-${biome}`, { tMain: T('gravel'), nMain: T('gravel_n', false), tSide: T('dirt') }, {
     ...ROAD_V,
     fHead: ROAD_F,
     color: /* glsl */ `{
       vec2 p = vRoad.xy, dx = dFdx(p), dy = dFdy(p);
       float n2 = texture2D(tNoise, vWPos.xz / 47.0).g, n3 = texture2D(tNoise, vWPos.xz / 7.0).b;
       vec3 g = grain(tMain, p * 0.3, dx * 0.3, dy * 0.3, n3);
-      vec3 c = ${desert ? 'mix(vec3(0.33, 0.20, 0.125), vec3(0.43, 0.29, 0.19), n2)' : 'mix(vec3(0.165, 0.150, 0.128), vec3(0.245, 0.225, 0.195), n2)'} * mix(vec3(1.0), g, 0.85);
+      vec3 c = mix(${L.stones[0]}, ${L.stones[1]}, n2) * mix(vec3(1.0), g, 0.85);
       float dist = length(vWPos - cameraPosition);
       vec2 b = (noTile(nMain, p * 0.3, dx * 0.3, dy * 0.3, n3).xy - 0.5);
       bumpXZ = vec3(b.x, 0.0, b.y) * (1.0 - smoothstep(8.0, 40.0, dist));
@@ -346,20 +471,46 @@ export function kerbMaterial(): THREE.MeshStandardMaterial {
   });
 }
 
-/** Lake: two drifting ripple layers over a dark body, clearer at a steep look. */
-export function waterMaterial(time: THREE.IUniform<number>): THREE.MeshStandardMaterial {
-  return custom({ color: '#16323a', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.9, envMapIntensity: 1.3 }, 'water', { uTime: time }, {
-    fHead: 'uniform float uTime;',
+/** Lake or sea: drifting ripples over a body whose colour follows the depth, with a line of foam. */
+export function waterMaterial(time: THREE.IUniform<number>, map: BuiltMap): THREE.MeshStandardMaterial {
+  const hf = map.hf;
+  // Depth picture, at most 1024 across.
+  const step = Math.max(1, Math.ceil(hf.n / 1024)),
+    n = Math.floor(hf.n / step) + 1;
+  const data = new Uint8Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) data[j * n + i] = Math.max(0, Math.min(255, Math.round((hf.water - hf.h[j * step * (hf.n + 1) + i * step]!) * 20 + 40)));
+  const depth = new THREE.DataTexture(data, n, n, THREE.RedFormat);
+  depth.magFilter = depth.minFilter = THREE.LinearFilter;
+  depth.unpackAlignment = 1;
+  depth.needsUpdate = true;
+  const [deep, shallow] = ({ coast: [v3(0.004, 0.05, 0.082), v3(0.055, 0.34, 0.35)], city: [v3(0.012, 0.035, 0.042), v3(0.07, 0.12, 0.11)], winter: [v3(0.012, 0.03, 0.042), v3(0.06, 0.11, 0.13)] } as Partial<Record<Biome, [string, string]>>)[map.def.biome] ?? [v3(0.012, 0.036, 0.04), v3(0.075, 0.13, 0.1)];
+  const waves = map.def.biome === 'coast' || map.def.biome === 'city' ? 1 : 0;
+  return custom({ roughness: 0.05, metalness: 0, transparent: true, envMapIntensity: 1.15 }, `water-${map.def.biome}`, { uTime: time, tDepth: { value: depth } }, {
+    fHead: 'uniform float uTime;\nuniform sampler2D tDepth;\nfloat foamy = 0.0;',
     color: /* glsl */ `{
       vec2 p = vWPos.xz;
       vec2 e = vec2(0.12, 0.0);
       vec2 a = p / 7.0 + uTime * vec2(0.035, 0.02), b = p / 17.0 - uTime * vec2(0.014, 0.022);
       vec2 g = vec2(texture2D(tNoise, a + e).b - texture2D(tNoise, a - e).b, texture2D(tNoise, a + e.yx).b - texture2D(tNoise, a - e.yx).b)
              + vec2(texture2D(tNoise, b + e).b - texture2D(tNoise, b - e).b, texture2D(tNoise, b + e.yx).b - texture2D(tNoise, b - e.yx).b);
+      ${waves ? `vec2 k = p / 61.0 + uTime * vec2(0.012, 0.008);
+      g += 1.6 * vec2(texture2D(tNoise, k + e * 0.3).g - texture2D(tNoise, k - e * 0.3).g, texture2D(tNoise, k + e.yx * 0.3).g - texture2D(tNoise, k - e.yx * 0.3).g);` : ''}
       float dist = length(vWPos - cameraPosition);
-      bumpXZ = vec3(g.x, 0.0, g.y) * 0.11 / (1.0 + dist * 0.01);
+      bumpXZ = vec3(g.x, 0.0, g.y) * ${waves ? '0.16' : '0.11'} / (1.0 + dist * 0.006);
       float up = normalize(cameraPosition - vWPos).y;
-      diffuseColor.a = mix(0.96, 0.72, up * up);
+      vec2 q = p / ${hf.size.toFixed(1)} + 0.5;
+      float d = (texture2D(tDepth, q).r * 255.0 - 40.0) / 20.0;
+      if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) d = 9.0;
+      float n = texture2D(tNoise, p / 5.0 + uTime * 0.03).b, n2 = texture2D(tNoise, p / 23.0).g;
+      vec3 c = mix(${shallow}, ${deep}, smoothstep(0.1, ${waves ? '7.5' : '4.0'}, d + (n2 - 0.5) * 1.5));
+      // Foam that runs up the shore.
+      float edge = d - 0.22 - 0.16 * sin(uTime * 0.7 + n2 * 9.0);
+      foamy = smoothstep(${waves ? '0.55' : '0.2'}, 0.0, abs(edge)) * smoothstep(0.35, 0.65, n) * ${waves ? '0.9' : '0.35'};
+      ${waves ? 'foamy = max(foamy, 0.2 * smoothstep(0.75, 0.84, texture2D(tNoise, p / 41.0 + uTime * 0.006).b * 0.6 + n * 0.4) * smoothstep(400.0, 60.0, dist));' : ''}
+      c = mix(c, vec3(0.75, 0.8, 0.8), foamy);
+      diffuseColor.rgb = c;
+      diffuseColor.a = max(foamy, mix(0.97, 0.80, up * up) * smoothstep(-0.02, 0.9, d + 0.25));
     }`,
+    rough: 'roughnessFactor = mix(roughnessFactor, 0.8, foamy);',
   });
 }

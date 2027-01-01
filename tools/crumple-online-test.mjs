@@ -1,6 +1,6 @@
 // Real browsers against a real server: node tools/crumple-online-test.mjs race|lobby|drop
 //   needs the page (PORT=5199) and a game server (SERVER=localhost:2599).
-// race:  two separate Chromes, room code, ready, a whole race, same results, rematch.
+// race:  two separate Chromes, room code, ready, a whole race, same results, rematch. CIRCUIT=harbour picks the track.
 // lobby: wrong code, full room, late joiner, host leaves, no server.
 // drop:  a player's connection dies in the race and comes back; the host leaves for good.
 import puppeteer from 'puppeteer-core';
@@ -37,7 +37,7 @@ async function open(name, query = '') {
   return p;
 }
 const online = async (p) => { await p.click('[data-act="mode"][data-arg="online"]'); await sleep(200); };
-const create = async (p, circuit = 'handling', laps = 1) => {
+const create = async (p, circuit = process.env.CIRCUIT ?? 'handling', laps = 1) => {
   await online(p);
   await p.ev((c, l) => { window.__cz.settings.circuit = c; window.__cz.settings.laps = l; window.__cz.createRoom(); }, circuit, laps);
   await p.wait(() => window.__cz.screens.open === 'lobby', 15000);
@@ -188,7 +188,7 @@ const T = {
     else {
       await sleep(3000);
       const put = await Promise.all([b, a].map((p) => p.ev((id) => { const g = window.__cz, r = g.race, v = id === r.myId ? r.me : r.puppets.get(id).v, s = r.state(id); let far = 0; const n = v.n; for (let i = 0; i < n; i++) if (!v.hubFlag[i] && !v.scrap(i)) far = Math.max(far, Math.hypot(v.pos[i * 3] - v.frame.ox, v.pos[i * 3 + 1] - v.frame.oy, v.pos[i * 3 + 2] - v.frame.oz)); return { kJ: v.damage / 1000, up: v.frame.uy, far, x: v.frame.ox, z: v.frame.oz, back: s.recoveries }; }, hit.id)));
-      ok(put.every((q) => q.kJ > hit.kJ - 60 && q.up > 0.9 && q.far < 4 && q.back > 0) && Math.hypot(put[0].x - put[1].x, put[0].z - put[1].z) < 3, 'put back on the road, still wrecked, on both screens', put.map((q) => `${q.kJ.toFixed(0)} kJ, furthest part ${q.far.toFixed(1)} m`).join(' / '));
+      ok(put.every((q) => q.kJ > hit.kJ - 60 && q.up > 0.9 && q.far < 4 && q.back > 0) && Math.hypot(put[0].x - put[1].x, put[0].z - put[1].z) < 3, 'put back on the road, still wrecked, on both screens', put.map((q) => `${q.kJ.toFixed(0)} kJ, furthest part ${q.far.toFixed(1)} m, upright ${q.up.toFixed(2)}, at ${q.x.toFixed(1)} ${q.z.toFixed(1)}, put back ${q.back}×`).join(' / '));
       await a.shot('putback-other');
       await b.shot('putback-own');
     }

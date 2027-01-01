@@ -1,6 +1,6 @@
 /**
  * Traffic drivers: follow a lane polyline with pure-pursuit steering, slow for curves and for the
- * car ahead, and give up when wrecked. The traffic manager respawns wrecks and stragglers out of
+ * car ahead, give way where roads meet, and give up when wrecked. The traffic manager respawns wrecks and stragglers out of
  * the player's sight.
  */
 import type { Lane } from './world/mapgen';
@@ -19,6 +19,11 @@ export class AIDriver {
   private stuck = 0;
   private blocked = 0;
   private overtake = 0;
+  /** Seconds spent waiting for a gap, and how long this driver puts up with it. */
+  private waited = 0;
+  /** Seconds left to get onto a lane just turned into. */
+  private turning = 0;
+  private patience = 6 + Math.random() * 5;
   private offset = 0;
   private lanes: Lane[];
   private cruise: number;
@@ -67,8 +72,10 @@ export class AIDriver {
     this.idx = this.lane.closed ? ((bi % this.lane.n) + this.lane.n) % this.lane.n : Math.max(0, Math.min(this.lane.n - 1, bi));
     const speed = Math.max(0, v.fwdSpeed);
     // Lost or flipped → wrecked.
-    if (best > 15 * 15 || f.uy < 0.4 || v.submerged > 0.3 || !v.engineOn) {
-      this.why = best > 225 ? 'lost' : f.uy < 0.4 ? 'flipped' : v.submerged > 0.3 ? 'water' : 'stalled';
+    this.turning = Math.max(0, this.turning - dt);
+    const far = this.turning > 0 ? 34 : 15;
+    if (best > far * far || f.uy < 0.4 || v.submerged > 0.3 || !v.engineOn) {
+      this.why = best > far * far ? 'lost' : f.uy < 0.4 ? 'flipped' : v.submerged > 0.3 ? 'water' : 'stalled';
       this.wrecked = true;
       return;
     }
@@ -112,6 +119,9 @@ export class AIDriver {
         vMax = Math.min(vMax, Math.sqrt(vc * vc + 2 * 4 * dist));
       }
     }
+    vMax = Math.min(vMax, this.junction(dt, others));
+    // Finish the turn before speeding up.
+    if (this.turning > 0 && (best > 4 || dl * 0.95 > ddx * f.fx + ddz * f.fz)) vMax = Math.min(vMax, 7);
     // Car ahead.
     let stalledAhead = false;
     this.overtake = Math.max(0, this.overtake - dt);
@@ -157,6 +167,59 @@ export class AIDriver {
     }
   }
 
+  /** Speed for the junctions coming up: slow down for the end of a side road, wait there for a gap, and let crossing cars from the right go first. */
+  private junction(dt: number, others: Vehicle[]): number {
+    const v = this.v,
+      f = v.frame,
+      L = this.lane;
+    const vx = v.vel[0]!,
+      vz = v.vel[2]!;
+    let vMax = 1e9;
+    const left = L.closed ? 1e9 : (L.n - 8 - this.idx) * 2;
+    let wait = false;
+    if (left < 90) {
+      vMax = Math.sqrt(5.5 * 5.5 + 2 * 2 * Math.max(0, left - 4));
+      if (left < 34 && this.waited < this.patience) {
+        // Anyone who will be at the mouth of this road in the next seconds, other than cars in our own queue.
+        const ex = this.pt(L.n - 4, 0),
+          ez = this.pt(L.n - 4, 2);
+        for (const o of others) {
+          if (o === v) continue;
+          const ox = o.vel[0]!,
+            oz = o.vel[2]!,
+            s2 = ox * ox + oz * oz;
+          if (s2 < 2.5) continue;
+          const rx = ex - o.frame.ox,
+            rz = ez - o.frame.oz;
+          if ((o.frame.fx * f.fx + o.frame.fz * f.fz) > 0.75 && Math.abs((o.frame.ox - f.ox) * f.rx + (o.frame.oz - f.oz) * f.rz) < 3) continue;
+          const t = Math.max(0, Math.min(5, (rx * ox + rz * oz) / s2));
+          if (Math.hypot(rx - ox * t, rz - oz * t) < 9) wait = true;
+        }
+      }
+    }
+    if (wait) {
+      vMax = Math.min(vMax, Math.sqrt(2 * 2.4 * Math.max(0, left - 6)));
+      if (v.fwdSpeed < 1.5) this.waited += dt;
+    } else if (left > 90) this.waited = 0;
+    // Crossing paths: whoever has the other on the right gives way.
+    for (const o of others) {
+      if (o === v) continue;
+      const rx = o.frame.ox - f.ox,
+        rz = o.frame.oz - f.oz;
+      const d = Math.hypot(rx, rz);
+      if (d > 60 || Math.abs(o.frame.oy - f.oy) > 3) continue;
+      const along = o.frame.fx * f.fx + o.frame.fz * f.fz;
+      if (along > 0.8 || along < -0.8 || rx * f.rx + rz * f.rz < 0) continue;
+      const wx = o.vel[0]! - vx,
+        wz = o.vel[2]! - vz,
+        w2 = wx * wx + wz * wz;
+      if (w2 < 4) continue;
+      const t = -(rx * wx + rz * wz) / w2;
+      if (t > 0 && t < 4 && Math.hypot(rx + wx * t, rz + wz * t) < 4.5) vMax = Math.min(vMax, Math.max(0, d - 11) * 0.5);
+    }
+    return vMax;
+  }
+
   /** At the end of an open lane, continue onto a lane that starts nearby heading roughly our way. */
   private switchLane(): boolean {
     const f = this.v.frame;
@@ -169,7 +232,7 @@ export class AIDriver {
         const dx = L.pts[i * 3]! - f.ox,
           dz = L.pts[i * 3 + 2]! - f.oz;
         const d = Math.hypot(dx, dz);
-        if (d > 30 || d < 4) continue;
+        if (d > 30 || d < 4 || Math.abs(L.pts[i * 3 + 1]! - f.oy) > 3.5) continue;
         const ahead = (dx * f.fx + dz * f.fz) / d;
         if (ahead < 0.3) continue;
         const j = Math.min(L.n - 1, i + 3);
@@ -191,6 +254,8 @@ export class AIDriver {
     if (!best) return false;
     this.lane = best;
     this.idx = bi;
+    this.turning = 7;
+    this.waited = 0;
     this.cruise = best.speed * (0.88 + Math.random() * 0.2);
     return true;
   }

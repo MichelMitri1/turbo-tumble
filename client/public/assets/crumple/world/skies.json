@@ -1,0 +1,92 @@
+{
+ "golden": {
+  "id": "table_mountain_2_puresky",
+  "sunAz": 4.0098,
+  "sunEl": 0.1258,
+  "horizon": [
+   "#b6cdd6",
+   "#b9d0d9",
+   "#bdd3d9",
+   "#c2d6d9",
+   "#c7d9da",
+   "#ccdcda",
+   "#d1deda",
+   "#d9e2d8"
+  ]
+ },
+ "morning": {
+  "id": "table_mountain_1_puresky",
+  "sunAz": 4.0037,
+  "sunEl": 0.224,
+  "horizon": [
+   "#b0c4d2",
+   "#b9c9d4",
+   "#bdcbd5",
+   "#c5d0d4",
+   "#d2dad8",
+   "#d2dbdc",
+   "#cbd8de",
+   "#d4dee0"
+  ]
+ },
+ "day": {
+  "id": "kloofendal_48d_partly_cloudy_puresky",
+  "sunAz": 3.7398,
+  "sunEl": 0.8376,
+  "horizon": [
+   "#a7afbf",
+   "#aab3c3",
+   "#b1bac9",
+   "#b8c1d0",
+   "#bac4d2",
+   "#bdc4d0",
+   "#bfc8d5",
+   "#bec9d8"
+  ]
+ },
+ "overcast": {
+  "id": "overcast_soil_puresky",
+  "sunAz": 2.936,
+  "sunEl": 0.6044,
+  "horizon": [
+   "#9c9387",
+   "#888077",
+   "#837b73",
+   "#807a72",
+   "#7a756f",
+   "#76736e",
+   "#76726e",
+   "#7d7974"
+  ]
+ },
+ "dusk": {
+  "id": "evening_road_01_puresky",
+  "sunAz": 3.8196,
+  "sunEl": 0.1626,
+  "horizon": [
+   "#a6a89f",
+   "#a8aba3",
+   "#9ca19d",
+   "#999c97",
+   "#898f8f",
+   "#7b8588",
+   "#7c888b",
+   "#7c898e"
+  ]
+ },
+ "winter": {
+  "id": "scythian_tombs_puresky",
+  "sunAz": 3.7644,
+  "sunEl": 0.2301,
+  "horizon": [
+   "#ada493",
+   "#afa696",
+   "#b8ad9b",
+   "#bbaf9c",
+   "#b4ab9b",
+   "#c4b6a1",
+   "#cdba9f",
+   "#dfc49f"
+  ]
+ }
+}

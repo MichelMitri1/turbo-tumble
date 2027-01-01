@@ -1,4 +1,4 @@
-// Headless map checks: npx tsx tools/crumple-map-test.ts
+// Headless map checks: npx tsx tools/crumple-map-test.ts [map]
 import { MAPS } from '../client/src/crumple/world/maps';
 import { buildMap, spawnPose } from '../client/src/crumple/world/mapgen';
 import { PhysicsWorld } from '../client/src/crumple/sim/world';
@@ -6,7 +6,7 @@ import { Vehicle } from '../client/src/crumple/sim/vehicle';
 import { buildStructure } from '../client/src/crumple/sim/structure';
 import { procShape } from '../client/src/crumple/sim/shape';
 import { carById } from '../client/src/crumple/sim/specs';
-for (const def of MAPS) {
+for (const def of MAPS.filter((m) => !process.argv[2] || m.id === process.argv[2])) {
   const t0 = performance.now();
   const m = buildMap(def);
   const t1 = performance.now();

@@ -46,6 +46,7 @@ export interface Settings {
   paint: string;
   car2: string;
   sky: string;
+  version: number;
   traffic: number;
   laps: number;
   rivals: number;
@@ -78,7 +79,7 @@ export const DEFAULTS: Settings = {
   car: 'sf90',
   paint: '',
   car2: 'kestrel',
-  sky: 'day',
+  sky: 'auto',
   traffic: 6,
   laps: 3,
   rivals: 5,
@@ -86,13 +87,17 @@ export const DEFAULTS: Settings = {
   repairs: false,
   freeRepairs: true,
   bests: {},
+  version: 2,
 };
 
 const KEY = 'crumple-zone-settings';
 
 export function loadSettings(): Settings {
   try {
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>) };
+    const old = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
+    // Every map has a light of its own since version 2; before, all of them were seen by day.
+    if ((old.version ?? 1) < 2) delete old.sky;
+    return { ...DEFAULTS, ...old, version: 2 };
   } catch {
     return { ...DEFAULTS };
   }

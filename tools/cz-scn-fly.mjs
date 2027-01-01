@@ -7,7 +7,7 @@ export default async ({ page, ev, shot, waitFor, sleep }) => {
     if (map !== at) {
       await page.goto(`http://localhost:5199/crumple-zone/?autostart=1&map=${map}&car=${process.env.CAR ?? 'aurelia'}&traffic=${process.env.TRAFFIC ?? 0}${process.env.Q ? `&${process.env.Q}` : ''}`, { waitUntil: 'domcontentloaded' });
       const t0 = Date.now();
-      if (!(await waitFor(() => window.__cz?.playing || window.__cz?.screens.open === 'error', 90000))) { console.log(map, 'did not start'); continue; }
+      if (!(await waitFor(() => window.__cz?.playing || window.__cz?.screens.open === "error", 45000))) { console.log(map, 'did not start'); continue; }
       console.log(map, 'loaded in', ((Date.now() - t0) / 1000).toFixed(1), 's');
       await ev(() => {
         const g = window.__cz, c = g.seats[0].cam;
@@ -24,6 +24,7 @@ export default async ({ page, ev, shot, waitFor, sleep }) => {
         };
       });
       if (!process.env.HUD) await page.addStyleTag({ content: 'body > *:not(canvas), #app > *:not(canvas) { visibility: hidden !important } canvas { visibility: visible !important }' });
+      if (!process.env.HUD) await ev(() => document.querySelectorAll('canvas').forEach((c) => c !== window.__cz.renderer.domElement && c.style.setProperty('display', 'none', 'important')));
       at = map;
     }
     // The car stands under the point looked at, because shadows follow it.

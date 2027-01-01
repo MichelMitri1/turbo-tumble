@@ -5,6 +5,9 @@
  * the headless tests use it too.
  */
 import type { BuiltMap } from '../world/mapgen';
+import { costabrisa } from '../world/maps/costabrisa';
+import { portcalder } from '../world/maps/portcalder';
+import { skarvik } from '../world/maps/skarvik';
 
 export interface CircuitDef {
   id: string;
@@ -13,7 +16,7 @@ export interface CircuitDef {
   /** Road index in the map; its definition says where the start line is. */
   road: number;
   laps: number;
-  surface: 'asphalt' | 'dirt';
+  surface: 'asphalt' | 'dirt' | 'snow';
   blurb: string;
   /** Cars that suit it, for the AI grid. */
   field: string[];
@@ -49,6 +52,36 @@ export const CIRCUITS: CircuitDef[] = [
     surface: 'dirt',
     blurb: 'Loose dirt, off-camber bends and four tabletop jumps round the foot of the mesas.',
     field: ['ridgeback', 'kestrel', 'atlas', 'meridian'],
+  },
+  {
+    id: 'harbour',
+    name: 'Port Calder Grand Prix',
+    map: 'portcalder',
+    road: portcalder.roads.findIndex((r) => r.circuit === 'harbour'),
+    laps: 3,
+    surface: 'asphalt',
+    blurb: 'Along the quay at dusk with the skyline behind: a flat-out harbour straight, then hairpins and a chicane where the wall is close.',
+    field: ['aurelia', 'vantor', 'kestrel', 'meridian'],
+  },
+  {
+    id: 'brisa',
+    name: 'Autodromo Brisa',
+    map: 'costabrisa',
+    road: costabrisa.roads.findIndex((r) => r.circuit === 'brisa'),
+    laps: 3,
+    surface: 'asphalt',
+    blurb: 'Up into the olive hills and back down to the sea: 50 metres of climb, blind crests and fast sweepers.',
+    field: ['aurelia', 'kestrel', 'vantor', 'meridian'],
+  },
+  {
+    id: 'ice',
+    name: 'Skarvik Ice Race',
+    map: 'skarvik',
+    road: skarvik.roads.findIndex((r) => r.circuit === 'ice'),
+    laps: 3,
+    surface: 'snow',
+    blurb: 'Ploughed out of the snow on a frozen lake. Brake early, turn in sideways, and be gentle with the throttle.',
+    field: ['kestrel', 'ridgeback', 'meridian', 'atlas'],
   },
 ];
 

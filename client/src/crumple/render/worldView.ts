@@ -8,10 +8,15 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { buildCircuit, CIRCUITS, gridSlot, type Circuit } from '../race/circuits';
 import type { QualityPreset } from '../settings';
 import { Surf } from '../sim/heightfield';
-import type { BuiltMap, BuiltRoad } from '../world/mapgen';
+import type { Yard } from '../world/kit';
+import { shoulderOf, TREES, type BuiltMap, type BuiltRoad } from '../world/mapgen';
+import { Recorder, WHITE as PLAIN } from './batch';
 import { Flora } from './flora';
-import { asphaltMaterial, dirtRoadMaterial, kerbMaterial, padMaterial, paintMaterial, shoulderMaterial, terrainMaterial, tex, waterMaterial } from './ground';
+import { asphaltMaterial, dirtRoadMaterial, kerbMaterial, padMaterial, paintMaterial, shoulderMaterial, SOFT_YARD, terrainMaterial, tex, waterMaterial, yardMaterial } from './ground';
+import { ParkedCars } from './parked';
+import { ground as lettering } from './signs';
 import { Knockables, Structures } from './structures';
+import { surfaces, uSnow } from './surfaces';
 
 const CHUNK = 128;
 const LODS = [
@@ -33,7 +38,6 @@ interface Chunk {
   level: number;
 }
 
-const shoulderOf = (r: BuiltRoad): number => r.def.shoulder ?? (r.def.kind === 'highway' ? 3 : r.def.kind === 'dirt' ? 0.6 : 1.4);
 
 export class WorldView {
   readonly group = new THREE.Group();
@@ -41,17 +45,22 @@ export class WorldView {
   private readonly chunks: Chunk[] = [];
   private readonly flora: Flora;
   private readonly structures: Structures;
+  readonly parked: ParkedCars;
   private readonly time = { value: 0 };
   private readonly map: BuiltMap;
   private lod = 1;
   /** Per road and sample: inside another road at the same level. */
   private readonly crossing: Uint8Array[];
+  /** How much stands over each heightfield vertex: trees shade the ground and litter it. */
+  private readonly wood: Uint8Array;
 
   constructor(scene: THREE.Scene, map: BuiltMap, renderer: THREE.WebGLRenderer) {
     this.map = map;
     scene.add(this.group);
+    uSnow.value = map.def.biome === 'winter' ? 1 : 0;
     const mat = terrainMaterial(map);
     const hf = map.hf;
+    this.wood = canopy(map);
     const nC = Math.ceil(hf.size / CHUNK);
     for (let iz = 0; iz < nC; iz++)
       for (let ix = 0; ix < nC; ix++) {
@@ -64,7 +73,7 @@ export class WorldView {
     this.crossing = map.roads.map((r, ri) => {
       const out = new Uint8Array(r.n);
       map.roads.forEach((o, oi) => {
-        if (oi === ri || (o.def.kind === 'dirt' && r.def.kind !== 'dirt')) return;
+        if (oi === ri || o.def.kind === 'rail' || (o.def.kind === 'dirt' && r.def.kind !== 'dirt')) return;
         for (let i = 0; i < r.n; i++)
           for (let j = 0; j < o.n; j += 1) {
             const dx = o.x[j]! - r.x[i]!,
@@ -80,12 +89,18 @@ export class WorldView {
     this.pads();
     this.roads();
     this.structures = new Structures(map);
-    this.knock = new Knockables(map);
+    this.knock = new Knockables(map, this.structures.props);
+    this.structures.props.build();
     this.flora = new Flora(map, renderer);
-    this.group.add(this.structures.group, this.knock.group, this.flora.group);
+    this.parked = new ParkedCars(map);
+    this.group.add(this.structures.group, this.flora.group, this.parked.group);
+    this.yards();
+    this.paint();
+    this.outside(mat);
     if (hf.water > -1e8) {
-      const w = new THREE.Mesh(new THREE.PlaneGeometry(hf.size, hf.size).rotateX(-Math.PI / 2), waterMaterial(this.time));
+      const w = new THREE.Mesh(new THREE.PlaneGeometry(hf.size * 8, hf.size * 8, 8, 8).rotateX(-Math.PI / 2), waterMaterial(this.time, map));
       w.position.y = hf.water;
+      w.receiveShadow = true;
       this.group.add(w);
     }
   }
@@ -99,12 +114,19 @@ export class WorldView {
     this.group.removeFromParent();
     this.flora.dispose();
     this.structures.dispose();
-    this.knock.dispose();
+    this.parked.dispose();
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) m.geometry.dispose();
     });
     for (const c of this.chunks) for (const g of c.geos) g?.dispose();
+  }
+
+  /** What is only there while the shadows of the whole map are drawn: rough trees, terrain that casts. */
+  bake(on: boolean): void {
+    this.flora.bake(on);
+    for (const c of this.chunks) c.mesh.castShadow = on;
+    if (on) this.structures.props.all();
   }
 
   /** Pick terrain LODs around the cameras; builds at most a couple of new chunk meshes a frame. */
@@ -136,6 +158,8 @@ export class WorldView {
       }
     }
     this.flora.update(cams, dt);
+    this.structures.update(cams, dt, this.lod);
+    this.parked.update(cams, this.lod);
     this.knock.update(dt);
   }
 
@@ -151,6 +175,7 @@ export class WorldView {
     const pos = new Float32Array((verts + skirt) * 3);
     const nor = new Float32Array((verts + skirt) * 3);
     const spl = new Float32Array((verts + skirt) * 4);
+    const wood = new Uint8Array(verts + skirt);
     const vidx = (a: number, b: number) => b * (n + 1) + a;
     const get = (ix: number, iz: number) => hf.h[Math.min(hf.n, Math.max(0, iz)) * W + Math.min(hf.n, Math.max(0, ix))]!;
     for (let b = 0; b <= n; b++)
@@ -160,7 +185,7 @@ export class WorldView {
         const v = vidx(a, b);
         pos[v * 3] = hf.vx(ix);
         // Coarse levels cut corners: keep them below the road ribbons.
-        pos[v * 3 + 1] = get(ix, iz) - (step > 1 && this.map.roadDist[iz * W + ix]! < 16 ? 0.12 * step : 0);
+        pos[v * 3 + 1] = get(ix, iz) - (step > 1 && (this.map.roadDist[iz * W + ix]! < 16 || this.map.taken[iz * W + ix]) ? 0.12 * step : 0);
         pos[v * 3 + 2] = hf.vz(iz);
         const dx = (get(ix + 1, iz) - get(ix - 1, iz)) / (2 * hf.cell);
         const dz = (get(ix, iz + 1) - get(ix, iz - 1)) / (2 * hf.cell);
@@ -169,6 +194,7 @@ export class WorldView {
         nor[v * 3 + 1] = 1 / l;
         nor[v * 3 + 2] = -dz / l;
         splat(hf, ix, iz, spl, v * 4);
+        wood[v] = this.wood[iz * W + ix]!;
       }
     const idx: number[] = [];
     for (let b = 0; b < n; b++)
@@ -189,6 +215,7 @@ export class WorldView {
         pos[sv * 3 + 2] = pos[v * 3 + 2]!;
         nor.set([nor[v * 3]!, nor[v * 3 + 1]!, nor[v * 3 + 2]!], sv * 3);
         spl.set([spl[v * 4]!, spl[v * 4 + 1]!, spl[v * 4 + 2]!, spl[v * 4 + 3]!], sv * 4);
+        wood[sv] = wood[v]!;
         sv++;
       }
       for (let k = 0; k + 1 < list.length; k++) {
@@ -209,9 +236,231 @@ export class WorldView {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('splat', new THREE.BufferAttribute(spl, 4));
+    g.setAttribute('wood', new THREE.BufferAttribute(wood, 1, true));
     g.setIndex(idx);
     g.computeBoundingSphere();
     return g;
+  }
+
+  /** The country beyond the edge of the map, coarse, so that the horizon is land and not a drop. */
+  private outside(mat: THREE.Material): void {
+    const { hf, def } = this.map;
+    const step = hf.size / Math.round(hf.size / 56),
+      inner = Math.round(hf.size / step),
+      out = Math.ceil(2300 / step),
+      n = inner + out * 2;
+    const at = (k: number) => hf.x0 + (k - out) * step;
+    const pos: number[] = [],
+      nor: number[] = [],
+      spl: number[] = [];
+    const id = new Int32Array((n + 1) * (n + 1)).fill(-1);
+    const idx: number[] = [];
+    const vert = (i: number, j: number) => {
+      const k = j * (n + 1) + i;
+      if (id[k]! >= 0) return id[k]!;
+      const x = at(i),
+        z = at(j);
+      const edge = i >= out && i <= out + inner && j >= out && j <= out + inner;
+      const h = edge ? hf.height(Math.max(hf.x0 + 0.01, Math.min(-hf.x0 - 0.01, x)), Math.max(hf.z0 + 0.01, Math.min(-hf.z0 - 0.01, z))) - 0.4 : def.height(x, z);
+      const e = step * 0.5;
+      const dx = (def.height(x + e, z) - def.height(x - e, z)) / step,
+        dz = (def.height(x, z + e) - def.height(x, z - e)) / step;
+      const l = Math.hypot(dx, 1, dz);
+      pos.push(x, h, z);
+      nor.push(-dx / l, 1 / l, -dz / l);
+      const sf = def.ground(x, z, h, Math.hypot(dx, dz));
+      spl.push(sf === Surf.Grass ? 1 : 0, sf === Surf.Dirt || sf === Surf.Mud ? 1 : 0, sf === Surf.Rock || sf === Surf.Gravel ? 1 : 0, sf === Surf.Sand || sf === Surf.Snow ? 1 : 0);
+      return (id[k] = pos.length / 3 - 1);
+    };
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        if (i >= out && i < out + inner && j >= out && j < out + inner) continue;
+        const a = vert(i, j),
+          b = vert(i + 1, j),
+          c = vert(i, j + 1),
+          d = vert(i + 1, j + 1);
+        idx.push(a, c, b, b, c, d);
+      }
+    // A curtain of earth under the map's own edge, so no sky or sea shows where the two meshes differ.
+    const E = -hf.x0 - 0.01,
+      m = Math.round(hf.size / 8);
+    for (let s = 0; s < 4; s++) {
+      for (let k = 0; k <= m; k++) {
+        const t = -E + (2 * E * k) / m;
+        const p = (u: number): [number, number] => (s === 0 ? [u, -E] : s === 1 ? [u, E] : s === 2 ? [-E, u] : [E, u]);
+        const [x, z] = p(t);
+        const h = hf.height(x, z);
+        // Up to the straight edge of the coarse land where that spans a dip.
+        const f = (t + E) / step,
+          u0 = Math.min(inner - 1, Math.floor(f));
+        const g0 = hf.height(...p(-E + u0 * step)),
+          g1 = hf.height(...p(Math.min(E, -E + (u0 + 1) * step)));
+        const lid = g0 + (g1 - g0) * (f - u0) - 0.3;
+        const sf = def.ground(x, z, h, 0.3);
+        for (const y of [Math.max(h - 0.05, lid), h - 60]) {
+          pos.push(x, y, z);
+          nor.push(0, 1, 0);
+          spl.push(sf === Surf.Grass ? 1 : 0, sf === Surf.Dirt || sf === Surf.Mud ? 1 : 0, sf === Surf.Rock || sf === Surf.Gravel || sf === Surf.Concrete ? 1 : 0, sf === Surf.Sand || sf === Surf.Snow ? 1 : 0);
+        }
+        if (!k) continue;
+        const a = pos.length / 3 - 4;
+        idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3, a, a + 2, a + 1, a + 2, a + 3, a + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('splat', new THREE.Float32BufferAttribute(spl, 4));
+    const woods = def.trees.wood ? 90 : 0;
+    g.setAttribute('wood', new THREE.BufferAttribute(new Uint8Array(pos.length / 3).fill(woods), 1, true));
+    g.setIndex(idx);
+    this.group.add(new THREE.Mesh(g, mat));
+  }
+
+  /** Surfaced ground around buildings, laid over the terrain. */
+  private yards(): void {
+    // Beds laid on paving go on top of it: kept apart from the ground-level ones.
+    const kinds = new Map<string, THREE.BufferGeometry[]>();
+    const { hf } = this.map;
+    for (const y of this.map.yards) {
+      const cs = Math.cos(y.yaw),
+        sn = Math.sin(y.yaw);
+      const p = (lx: number, lz: number): [number, number] => [y.x + lx * cs + lz * sn, y.z - lx * sn + lz * cs];
+      // Level ones need few triangles.
+      let lo = 1e9,
+        hi = -1e9;
+      for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) {
+        const h = hf.height(...p((a / 8) * y.w, (b / 8) * y.d));
+        lo = Math.min(lo, h);
+        hi = Math.max(hi, h);
+      }
+      const level = hi - lo < 0.02;
+      const cell = level ? 1e9 : 1.9;
+      const xs = cuts(y.w, cell),
+        zs = cuts(y.d, cell);
+      const pos: number[] = [],
+        yard: number[] = [],
+        idx: number[] = [];
+      zs.forEach((b, j) =>
+        xs.forEach((a, i) => {
+          const [x, z] = p(a, b);
+          pos.push(x, hf.height(x, z) + y.lift + (level ? 0 : 0.014), z);
+          yard.push(a, b, Math.min(y.w / 2 - Math.abs(a), y.d / 2 - Math.abs(b)));
+          if (i && j) {
+            const k = j * xs.length + i;
+            idx.push(k - xs.length - 1, k - 1, k - xs.length, k - xs.length, k - 1, k);
+          }
+        }),
+      );
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('yard', new THREE.Float32BufferAttribute(yard, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const key = y.kind + (SOFT_YARD.has(y.kind) && y.lift > 0.035 ? '+' : '');
+      const l = kinds.get(key);
+      if (l) l.push(g);
+      else kinds.set(key, [g]);
+    }
+    for (const [key, l] of kinds) {
+      const k = key.replace('+', '') as Yard['kind'];
+      const m = new THREE.Mesh(mergeGeometries(l)!, yardMaterial(k, this.map.def.biome, key.endsWith('+') && k !== 'ice'));
+      for (const g of l) g.dispose();
+      m.receiveShadow = true;
+      m.renderOrder = key.endsWith('+') ? 0 : SOFT_YARD.has(k) ? -12 : -1;
+      this.group.add(m);
+    }
+  }
+
+  /** Painted lines, areas and letters, and the wires overhead. */
+  private paint(): void {
+    const { hf, marks, letters, wires } = this.map;
+    const COL: Record<string, number[]> = { white: WHITE, yellow: YELLOW, blue: [0.05, 0.16, 0.42], red: [0.42, 0.035, 0.025], green: [0.03, 0.2, 0.08], black: [0.03, 0.03, 0.032], orange: [0.72, 0.17, 0.02] };
+    const list: Parameters<WorldView['quads']>[0] = [];
+    const at = (x: number, z: number, up: number) => new THREE.Vector3(x, hf.height(x, z) + up, z);
+    const areas: THREE.BufferGeometry[] = [];
+    for (const m of marks) {
+      const col = COL[m.col]!;
+      if (m.fill) {
+        const pts = m.pts.map(([x, z]) => new THREE.Vector2(x, z));
+        const pos: number[] = [],
+          c: number[] = [];
+        for (const f of THREE.ShapeUtils.triangulateShape(pts, [])) {
+          const [a, b, d] = f.map((k) => pts[k]!) as [THREE.Vector2, THREE.Vector2, THREE.Vector2];
+          const flip = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x) > 0;
+          for (const q of flip ? [a, d, b] : [a, b, d]) {
+            const w = at(q.x, q.y, 0.034);
+            pos.push(w.x, w.y, w.z);
+            c.push(...col);
+          }
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+        g.computeVertexNormals();
+        areas.push(g);
+        continue;
+      }
+      let s = 0;
+      const n = m.pts.length;
+      for (let i = 0; i + 1 < n + (m.closed ? 1 : 0); i++) {
+        const [ax, az] = m.pts[i]!,
+          [bx, bz] = m.pts[(i + 1) % n]!;
+        const len = Math.hypot(bx - ax, bz - az);
+        if (len < 0.01) continue;
+        const dx = (bx - ax) / len,
+          dz = (bz - az) / len,
+          h = m.w / 2;
+        for (let u = 0; u < len - 1e-3; ) {
+          let e = Math.min(len, u + 3);
+          if (m.dash) {
+            const [on, off] = m.dash,
+              ph = (s + u) % (on + off);
+            if (ph >= on - 1e-3) {
+              u += on + off - ph;
+              continue;
+            }
+            e = Math.min(e, u + on - ph);
+          }
+          const q = (k: number, l: number) => at(ax + dx * k - dz * l, az + dz * k + dx * l, 0.036);
+          list.push([q(u, -h), q(u, h), q(e, -h), q(e, h), col]);
+          u = e;
+        }
+        s += len;
+      }
+    }
+    const all = [...areas, this.quads(list)].filter((g) => g.attributes.position!.count);
+    if (all.length) {
+      const m = new THREE.Mesh(mergeGeometries(all)!, paintMaterial());
+      m.receiveShadow = true;
+      this.group.add(m);
+    }
+    if (letters.length) {
+      const R = new Recorder();
+      for (const l of letters) {
+        const uv = lettering(l.text, l.col);
+        const w = l.h * 0.9 * ((uv[2]! - uv[0]!) / (uv[3]! - uv[1]!)) * (4096 / 3072);
+        const c = Math.cos(l.yaw),
+          s = Math.sin(l.yaw);
+        const q = (a: number, b: number) => {
+          const p = at(l.x + a * c + b * s, l.z - a * s + b * c, 0.045);
+          return [p.x, p.y, p.z];
+        };
+        R.quad('decal', null, q(-w / 2, l.h / 2), q(w / 2, l.h / 2), q(-w / 2, -l.h / 2), q(w / 2, -l.h / 2), PLAIN, uv);
+      }
+      const m = new THREE.Mesh(R.geometry('decal', false), surfaces().decal);
+      m.receiveShadow = true;
+      this.group.add(m);
+    }
+    if (wires.length) {
+      const pos: number[] = [];
+      for (const w of wires.filter((q) => !q.thick))
+        for (let k = 0; k < 8; k++)
+          for (const t of [k / 8, (k + 1) / 8]) pos.push(w.a[0] + (w.b[0] - w.a[0]) * t, w.a[1] + (w.b[1] - w.a[1]) * t - w.sag * 4 * t * (1 - t), w.a[2] + (w.b[2] - w.a[2]) * t);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      this.group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#15171a', transparent: true, opacity: 0.7 })));
+    }
   }
 
   private pads(): void {
@@ -225,10 +474,10 @@ export class WorldView {
 
   // ------------------------------------------------------------------ roads
   private roads(): void {
-    const desert = this.map.def.id === 'redmesa';
+    const biome = this.map.def.biome;
     const asphalt = asphaltMaterial(),
-      dirt = dirtRoadMaterial(desert),
-      shoulder = shoulderMaterial(desert),
+      dirt = dirtRoadMaterial(biome),
+      shoulder = shoulderMaterial(biome),
       paint = paintMaterial(),
       kerb = kerbMaterial();
     const concrete = new THREE.MeshStandardMaterial({ map: tex('concrete'), normalMap: tex('concrete_n', false), color: '#c9c6c0', roughness: 0.92 });
@@ -242,7 +491,12 @@ export class WorldView {
     };
     this.map.roads.forEach((r, ri) => {
       const loose = r.def.kind === 'dirt';
-      const sh = shoulderOf(r);
+      const sh = shoulderOf(r.def);
+      if (r.def.kind === 'rail') {
+        // Ballast; sleepers and rails are in structures.ts.
+        add(this.ribbon(r, [-3.6, -2.5, -1.9, 0, 1.9, 2.5, 3.6], [0, 0.7, 1, 1, 1, 0.7, 0], 0.03, null, true), shoulder, -10);
+        return;
+      }
       const def = CIRCUITS.find((c) => c.map === this.map.def.id && c.road === ri);
       const circ = def ? buildCircuit(this.map, def) : null;
       // Racing line per road sample (the circuit starts elsewhere on the same road).
@@ -276,24 +530,27 @@ export class WorldView {
         let j = i;
         while (j < r.n && r.bridge[j]) j++;
         solid.push(this.deck(r, Math.max(0, i - 1), Math.min(r.n - 1, j), sh));
-        for (let k = i + 6; k < j - 3; k += 16) {
-          for (const side of [-1, 1]) {
-            const lat = hw * 0.55 * side;
-            const x = r.x[k]! - r.tz[k]! * lat,
-              z = r.z[k]! + r.tx[k]! * lat;
-            const top = r.y[k]! - 0.8;
-            const ground = Math.min(this.map.hf.height(x, z), top) - 2;
-            solid.push(strip(new THREE.CylinderGeometry(0.75, 0.9, top - ground, 16).translate(x, (top + ground) / 2, z)));
-          }
-        }
         i = j;
       }
     });
+    for (const p of this.map.piers) solid.push(strip(new THREE.CylinderGeometry(p.r - 0.1, p.r + 0.05, p.top - p.foot, 14).translate(p.x, (p.top + p.foot) / 2, p.z)));
     if (this.map.trackside.kerbs.length) {
       const g = mergeGeometries(this.map.trackside.kerbs.map((k) => this.kerb(this.map.roads[k.road]!, k.side, k.i0, k.count)));
       add(g!, kerb, 0);
     }
-    for (const w of this.map.walks) for (const side of [-1, 1]) solid.push(...this.pavement(w.road, side, w.i0, w.i1));
+    const sidesOf = (w: BuiltMap['walks'][number]) => (w.side ? [w.side] : [-1, 1]);
+    for (const w of this.map.walks) {
+      if (!w.off) continue;
+      const r = this.map.roads[w.road]!;
+      for (const s of sidesOf(w)) add(this.ribbon(r, s > 0 ? [r.halfW - 0.04, r.halfW + w.off + 0.05] : [-r.halfW - w.off - 0.05, -r.halfW + 0.04], [1, 1], 0.012 + w.road * 0.0025, null, false, [w.i0, w.i1]), asphalt, 0);
+    }
+    const walks = this.map.walks.flatMap((w) => sidesOf(w).flatMap((side) => this.pavement(w.road, side, w.i0, w.i1, w.off)));
+    if (walks.length) {
+      const m = new THREE.Mesh(mergeGeometries(walks), new THREE.MeshStandardMaterial({ map: tex('+flags'), normalMap: tex('+flags_n', false), color: '#ffffff', roughness: 0.95 }));
+      m.material.color.setRGB(1.5, 1.48, 1.42);
+      m.receiveShadow = true;
+      this.group.add(m);
+    }
     if (solid.length) {
       const m = new THREE.Mesh(mergeGeometries(solid), concrete);
       m.castShadow = m.receiveShadow = true;
@@ -310,8 +567,8 @@ export class WorldView {
   }
 
   /** Strip along the road through the given lateral offsets, with the attributes the road shaders read. */
-  private ribbon(r: BuiltRoad, cols: number[], fade: number[], lift: number, line: Float32Array | null, edge = false): THREE.BufferGeometry {
-    const m = r.n + (r.closed ? 1 : 0);
+  private ribbon(r: BuiltRoad, cols: number[], fade: number[], lift: number, line: Float32Array | null, edge = false, range: [number, number] = [0, r.n - 1 + (r.closed ? 1 : 0)]): THREE.BufferGeometry {
+    const m = range[1] - range[0] + 1;
     const C = cols.length;
     const pos = new Float32Array(m * C * 3),
       road = new Float32Array(m * C * 4),
@@ -322,8 +579,9 @@ export class WorldView {
       wear = d.kind === 'road' && !d.circuit && d.flatY === undefined ? 1 : 0;
     const total = r.s[r.n - 1]! + 2;
     for (let k = 0; k < m; k++) {
-      const i = k % r.n;
-      const s = k < r.n ? r.s[i]! : total;
+      const q0 = k + range[0],
+        i = q0 % r.n;
+      const s = q0 < r.n ? r.s[i]! : total;
       for (let c = 0; c < C; c++) {
         const lat = cols[c]!;
         const x = r.x[i]! - r.tz[i]! * lat,
@@ -360,7 +618,7 @@ export class WorldView {
   /** Is a point on the carriageway of some road other than `me`? */
   private inRoad(me: BuiltRoad, x: number, z: number): boolean {
     for (const r of this.map.roads) {
-      if (r === me || r.def.kind === 'dirt') continue;
+      if (r === me || r.def.kind === 'dirt' || r.def.kind === 'rail') continue;
       const lim = (r.halfW + 0.3) ** 2;
       for (let j = 0; j < r.n; j += 2) if ((r.x[j]! - x) ** 2 + (r.z[j]! - z) ** 2 < lim) return true;
     }
@@ -475,7 +733,7 @@ export class WorldView {
   }
 
   /** Paving in town between the carriageway and the houses, broken at side roads. */
-  private pavement(ri: number, side: number, i0: number, i1: number): THREE.BufferGeometry[] {
+  private pavement(ri: number, side: number, i0: number, i1: number, off: number): THREE.BufferGeometry[] {
     const r = this.map.roads[ri]!;
     const cols = [[0.02, 0.0], [0.02, 0.1], [0.2, 0.11], [2.9, 0.11], [2.95, -0.1]];
     const out: THREE.BufferGeometry[] = [];
@@ -503,14 +761,14 @@ export class WorldView {
       rows = 0;
     };
     for (let i = i0; i <= i1; i++) {
-      const x1 = r.x[i]! - r.tz[i]! * side * (r.halfW + 1.5),
-        z1 = r.z[i]! + r.tx[i]! * side * (r.halfW + 1.5);
+      const x1 = r.x[i]! - r.tz[i]! * side * (r.halfW + off + 1.5),
+        z1 = r.z[i]! + r.tx[i]! * side * (r.halfW + off + 1.5);
       if (this.inRoad(r, x1, z1)) {
         flush();
         continue;
       }
       cols.forEach(([d, h]) => {
-        const lat = side * (r.halfW + d!);
+        const lat = side * (r.halfW + off + d!);
         const x = r.x[i]! - r.tz[i]! * lat,
           z = r.z[i]! + r.tx[i]! * lat;
         pos.push(x, this.map.hf.height(x, z) + h!, z);
@@ -545,6 +803,34 @@ export class WorldView {
   }
 }
 
+/** Cut a side into pieces of about `cell`, from −half to +half, with narrow strips at the edges for ragged borders. */
+function cuts(len: number, cell: number): number[] {
+  const e = Math.min(2.6, len / 4),
+    inner = len - e * 2,
+    n = Math.max(1, Math.round(inner / cell));
+  return [-len / 2, ...Array.from({ length: n + 1 }, (_, k) => -len / 2 + e + (inner * k) / n), len / 2];
+}
+/** Trees over the ground, blurred, 0 … 255 per heightfield vertex. */
+function canopy(map: BuiltMap): Uint8Array {
+  const { hf } = map,
+    W = hf.n + 1;
+  const a = new Float32Array(W * W);
+  const wide = TREES.map((k) => (k === 'sage' || k === 'cactus' || k === 'dead' || k === 'palm' ? 0 : k === 'bush' || k === 'joshua' || k === 'cypress' ? 1 : 2));
+  for (const t of map.trees) {
+    const r = wide[t.kind]!;
+    if (!r) continue;
+    const ix = Math.round((t.x - hf.x0) / hf.cell),
+      iz = Math.round((t.z - hf.z0) / hf.cell);
+    for (let b = -r; b <= r; b++)
+      for (let c = -r; c <= r; c++) {
+        const x = ix + c,
+          z = iz + b;
+        if (x < 0 || z < 0 || x >= W || z >= W) continue;
+        a[z * W + x]! += Math.max(0, 1.1 - Math.hypot(b, c) / (r + 0.6)) * t.s;
+      }
+  }
+  return Uint8Array.from(a, (v) => Math.min(255, Math.round(v * 170)));
+}
 /** Unshared corners with flat normals and only the attributes concrete needs, so pieces can be merged. */
 function strip(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const n = g.index ? g.toNonIndexed() : g;

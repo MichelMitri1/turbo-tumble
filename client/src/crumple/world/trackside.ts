@@ -5,6 +5,7 @@
  * the solid parts get colliders, so the server and the AI meet the same track as the player.
  */
 import { Surf } from '../sim/heightfield';
+import { Site } from './kit';
 import type { BuildCtx, BuiltRoad } from './mapgen';
 
 /** A run of samples along a road (wraps on closed roads). */
@@ -176,7 +177,7 @@ export function buildTrackside(c: BuildCtx): void {
     const i0 = Math.round((r.def.start ?? 0) * n);
     const wide = (r.halfW + sh + (r.def.rails === 'all' ? 1.2 : 0.8)) * 2;
     const gy = r.y[at(i0 + 2)]!;
-    T.gantries.push({ x: r.x[at(i0 + 2)]!, y: gy, z: r.z[at(i0 + 2)]!, yaw: yawAt(i0 + 2), width: wide, text: dirt ? 'RED MESA RALLYCROSS' : r.def.rails === 'all' ? 'HALVORSEN SPEEDBOWL' : 'HALVORSEN CIRCUIT', dirt });
+    T.gantries.push({ x: r.x[at(i0 + 2)]!, y: gy, z: r.z[at(i0 + 2)]!, yaw: yawAt(i0 + 2), width: wide, text: r.def.title ?? 'START', dirt });
     for (const side of [-1, 1]) {
       const [x, z] = pt(i0 + 2, (side * wide) / 2);
       map.statics.addBox(x, gy + 3, z, 0.5, 7, 0.5, yawAt(i0 + 2), 0, 0, 'pole');
@@ -189,7 +190,8 @@ export function buildTrackside(c: BuildCtx): void {
         const [qx, qz] = pt(i + Math.round((u * len) / 2), side * (r.halfW + sh + back + depth / 2));
         if (!clear(qx, qz, i + Math.round((u * len) / 2), depth / 2 + 1)) return false;
       }
-      c.prop({ kind: 'building', style, cx: x, cy: gy + height / 2, cz: z, sx: depth, sy: height, sz: len, yaw: yawAt(i) + (side > 0 ? Math.PI : 0), color });
+      // Fronts face the track.
+      new Site(c, x, z, yawAt(i) + (side > 0 ? -Math.PI / 2 : Math.PI / 2)).house(style, 0, 0, len, depth, height, { y: gy, color });
       return true;
     };
     const walls = r.def.rails !== 'all';
@@ -232,7 +234,7 @@ export function roadsideSigns(c: BuildCtx): void {
   const { map, hf } = c;
   const town = (ri: number, i: number) => map.walks.some((w) => w.road === ri && i > w.i0 - 6 && i < w.i1 + 6);
   map.roads.forEach((r, ri) => {
-    if (r.def.circuit || r.def.kind === 'dirt' || r.def.kind === 'track' || r.def.flatY !== undefined) return;
+    if (r.def.circuit || r.def.kind === 'dirt' || r.def.kind === 'rail' || r.def.kind === 'track' || r.def.flatY !== undefined) return;
     const off = r.halfW + shoulder(r) + (r.def.kind === 'highway' ? 1.2 : 0.35);
     const put = (i: number, side: number, kind: 'post' | 'chevron', yaw: number, label?: string) => {
       const x = r.x[i]! - r.tz[i]! * side * off,

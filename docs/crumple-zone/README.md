@@ -3,6 +3,7 @@
 Measured on an Apple M5 Pro (18 CPU cores, 20 GPU cores, 48 GB), macOS, Chrome in headless mode with the real graphics card, 1920×1080, December 2026.
 
 - Pictures from the same spots: [before/](before) and [after/](after)
+- The six maps, how they are built and how to change them: [MAPS.md](MAPS.md)
 - Car files, names, axes and how to rebuild them: [ASSETS.md](ASSETS.md)
 
 ## Problems found first
@@ -68,7 +69,7 @@ Free drive (everything the old sandbox had: traffic, parked cars, repair, reset,
 
 With repairs off, AI cars follow the same rule and are towed away when they cannot go on (two wheels gone, or stuck again after three tries). A player in a wreck that gets nowhere is warned after 35 seconds and out after 60, and can give up from the pause menu.
 
-Three circuits: Halvorsen Handling Circuit (2.3 km), Halvorsen Speedbowl (3.8 km) and Red Mesa Rallycross (2.3 km, dirt).
+Six circuits: Halvorsen Handling Circuit (2.3 km), Halvorsen Speedbowl (3.8 km), Red Mesa Rallycross (2.3 km, dirt), Port Calder Grand Prix (2.3 km), Autodromo Brisa (2.4 km) and Skarvik Ice Race (1.6 km, snow and ice).
 
 ## Online
 
@@ -89,7 +90,7 @@ These lines are simulated inside one program. The browser tests below use a real
 
 ## Tests
 
-`tools/crumple-check.sh` runs all 611 headless checks, eleven for each car and 28 more, in several minutes. All pass. `tools/crumple-check.sh '' "sf90 urus"` checks just those cars.
+`tools/crumple-check.sh` runs all 652 headless checks, eleven for each car and 69 more, in several minutes. After the map overhaul of 2026-12-31 the 69 others were run, and the car checks for four of the 53 cars (car physics did not change). All passed but one: `derby-brisa-8`, where a pickup ends up bent 2 m out of shape after a pile-up. Four more derbies on that circuit passed. `tools/crumple-check.sh '' "sf90 urus"` checks just those cars.
 
 | Checks | What they prove |
 | --- | --- |
@@ -101,14 +102,16 @@ These lines are simulated inside one program. The browser tests below use a real
 | weight (every car) | rebound, crush depth, curb trips and rollovers against figures for real cars |
 | wreck (every car) | gas and steering held through nine crashes on the race tracks: no car gains energy, no part takes off |
 | putback (every car) | wrecked against a wall, a post and on its roof, then put back without repair: the same damage, nothing stretched, and it still drives |
-| derby (6 races) | four reckless drivers ram everybody and are put back every few seconds, repairs off: no body stretches or gains energy |
+| derby (9 races) | four reckless drivers ram everybody and are put back every few seconds, repairs off: no body stretches or gains energy |
 | pit (AI, idle player, player who reacts) | a firm push on the rear corner turns most cars round, and a quick counter-steer saves about half; a touch, rubbing doors or a straight shunt spins nobody |
-| maps | every spawn point is drivable |
+| maps (6) | every spawn point is drivable |
+| places (6 maps) | nothing solid stands on a road, no road stops short of the one it should join or meets it at another height, buildings neither overlap nor sink into hills, the same map comes out twice |
+| traffic (6 maps, 3 runs each) | twelve cars for a minute on the public roads: at most one accident per 15 km |
 | rules | laps by distance, shortcuts, reversing over the line, wrong way, recovery, giving up, finishing |
-| race, rescue (3 circuits) | six AI cars finish two laps; drivers sent off course get back and finish, with repairs on and off |
+| race, rescue (6 circuits) | six AI cars finish two laps; drivers sent off course get back and finish, with repairs on and off |
 | net (7 lines) | the table above, plus a crash with and without repairs and the rally circuit |
 
-With a browser (`node tools/crumple-online-test.mjs race|lobby|drop`, needs the page and a game server):
+With a browser (`node tools/crumple-online-test.mjs race|lobby|drop`, needs the page and a game server; `CIRCUIT=harbour` races elsewhere):
 
 - **race**: two separate Chromes, room code, ready, a full race with two AI cars, the same results on both, rematch, leaving. Both players saw the same car in the same place, 2 cm apart on average and within 4 cm nine times out of ten.
 - **lobby**: wrong code, full room, old version, race already started, no server; guests cannot change the race; the host leaving hands over the room.
@@ -123,15 +126,21 @@ Frame budget at 60 frames a second is 16.7 ms. `node tools/crumple-perf-test.mjs
 | Scene | Setting | Late frames | Script (physics) | Graphics | Draw calls | Memory |
 | --- | --- | --- | --- | --- | --- | --- |
 | Race, 8 cars | Medium | 0 of 420 | 7.5 ms (6.1) | 3.4 ms | 223 | 141 MB |
-| | High | 0 | 6.8 ms (5.4) | 4.0 ms | 223 | 168 MB |
-| Split screen, 4 cars | High | 0 | 4.5 ms (2.6) | 8.3 ms | 449 | 127 MB |
-| Town, 7 cars | High | 0 | 10.4 ms (9.2) | 3.0 ms | 157 | 137 MB |
+| | High | 1 | 7.9 ms (6.1) | 5.4 ms | 276 | 190 MB |
+| Split screen, 4 cars | High | 0 | 5.9 ms (2.9) | 11.1 ms | 584 | 166 MB |
+| Proving Grounds, 7 cars | High | 0 | 6.9 ms (5.4) | 6.6 ms | 178 | 163 MB |
+| Pinecrest, 7 cars | High | 0 | 7.2 ms (5.1) | 10.1 ms | 368 | 210 MB |
+| Red Mesa, 7 cars | High | 0 | 6.9 ms (5.2) | 11.2 ms | 325 | 189 MB |
+| Port Calder, 7 cars | High | 0 | 7.7 ms (5.4) | 12.4 ms | 339 | 287 MB |
+| Costa Brisa, 7 cars | High | 0 | 7.1 ms (5.3) | 11.2 ms | 288 | 215 MB |
+| Skarvik, 7 cars | High | 0 | 6.5 ms (4.7) | 12.9 ms | 375 | 194 MB |
 
 Physics is the larger part on the script side, and graphics settings do not reduce it. On a slow computer, fewer rivals or less traffic helps most.
 
 ## Known limits
 
 - **Sounds are simulated, not recorded.** Engines are computed from firing order, pipes and intake. They were compared with real recordings by measurement, not by ear.
+- The maps cost the graphics card about three times what the old ones did. Port Calder is the heaviest (4.4 million triangles on High, 2.9 on Low).
 - Speed was measured on one fast computer only. Nothing was tried on an ordinary laptop.
 - Split screen was tested with simulated gamepads, online play on one computer and over simulated lines. Real pads and a real internet connection are still to be tried.
 - A server that cannot keep up slows the race down for everybody. Eight cars take 18 % of one M5 Pro core; a small rented server has far less.

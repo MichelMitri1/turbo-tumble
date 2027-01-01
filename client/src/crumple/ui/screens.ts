@@ -1,8 +1,9 @@
 /** Menu, pause, settings, results, lobby and error screens. Pure DOM: the game acts on callbacks. */
-import { CIRCUITS } from '../race/circuits';
+import { CIRCUITS, type CircuitDef } from '../race/circuits';
 import { fmtTime } from '../race/rules';
 import { CARS, GROUPS, carById, groupOf, torqueAt, type CarSpec, type Group } from '../sim/specs';
 import { catmull } from '../world/mapgen';
+import { LIGHTS } from '../render/stage';
 import { MAPS } from '../world/maps';
 import { Input, type Device } from '../input';
 import { LEVELS, type LobbyState, type ResultRow } from '../net/protocol';
@@ -61,6 +62,9 @@ const circuitShape = new Map(
     return [c.id, outline([r.pts], [true], 'solid')];
   }),
 );
+
+/** Photograph of a place with its road plan in the corner. */
+const scene = (id: string, plan: string): string => `<span class="scene"><img src="/assets/crumple/places/${id}.webp" alt="" width="480" height="270" decoding="async"/>${plan}</span>`;
 
 const power = (c: CarSpec): number => {
   let best = 0;
@@ -181,10 +185,11 @@ export class Screens {
   }
   private circuits(cur: string, act = 'circuit', off = false): string {
     const bests = this.h.settings.bests;
-    return `<div class="cards">${CIRCUITS.map((c) => {
-      const best = bests[c.id];
-      return `<button type="button" class="card ${c.id === cur ? 'on' : ''}" aria-pressed="${c.id === cur}" data-act="${act}" data-arg="${c.id}" data-k="${act}:${c.id}" ${off ? 'disabled' : ''}>${circuitShape.get(c.id)}<span><b>${c.name}</b><small>${c.blurb}</small>${best ? `<small class="best">Best lap ${fmtTime(best.time)}, ${carById(best.car).name}</small>` : ''}</span></button>`;
-    }).join('')}</div>`;
+    const tile = (c: CircuitDef) =>
+      `<button type="button" class="card ${c.id === cur ? 'on' : ''}" aria-pressed="${c.id === cur}" data-act="${act}" data-arg="${c.id}" data-k="${act}:${c.id}" ${off ? 'disabled' : ''}>${scene(c.id, circuitShape.get(c.id)!)}<b>${c.name}</b></button>`;
+    const now = CIRCUITS.find((c) => c.id === cur) ?? CIRCUITS[0]!;
+    const best = bests[now.id];
+    return `<div class="cards">${CIRCUITS.map(tile).join('')}</div><p class="about">${now.blurb}${best ? ` <span class="best">Best lap ${fmtTime(best.time)}, ${carById(best.car).name}.</span>` : ''}</p>`;
   }
 
   private picker(id: string, paint: string, head = ''): string {
@@ -237,9 +242,10 @@ export class Screens {
     let body = '';
     let go = '';
     if (m === 'free') {
-      body = `<div class="cards">${MAPS.map((q) => `<button type="button" class="card ${q.id === s.map ? 'on' : ''}" aria-pressed="${q.id === s.map}" data-act="map" data-arg="${q.id}" data-k="map:${q.id}">${mapShape.get(q.id)}<span><b>${q.name}</b><small>${q.blurb}</small></span></button>`).join('')}</div>
+      body = `<div class="cards">${MAPS.map((q) => `<button type="button" class="card ${q.id === s.map ? 'on' : ''}" aria-pressed="${q.id === s.map}" data-act="map" data-arg="${q.id}" data-k="map:${q.id}">${scene(q.id, mapShape.get(q.id)!)}<b>${q.name}</b></button>`).join('')}</div>
+        <p class="about">${(MAPS.find((q) => q.id === s.map) ?? MAPS[0]!).blurb}</p>
         ${this.step('traffic', 'Traffic', s.traffic)}
-        ${this.seg('sky', 'Light', [['day', 'Day'], ['dusk', 'Dusk'], ['overcast', 'Overcast']], s.sky)}${this.mending('freeRepairs', s.freeRepairs, true)}`;
+        ${this.seg('sky', 'Light', LIGHTS, s.sky)}${this.mending('freeRepairs', s.freeRepairs, true)}`;
       go = this.b('go', 'Drive', { cls: 'go' });
     } else if (m === 'race') {
       body = `${this.circuits(s.circuit)}${this.step('laps', 'Laps', s.laps)}${this.step('rivals', 'Rivals', s.rivals)}${this.seg('level', 'Rivals drive', LEVELS.map((l, i) => [String(i), l]), String(s.level))}${this.mending('repairs', s.repairs)}`;
@@ -309,7 +315,7 @@ export class Screens {
           ? `<h3>Vehicle</h3><div class="row now"><img src="/assets/crumple/thumbs/${car.id}.webp" alt="" width="128" height="72"/><b>${car.name}</b>${this.b('garage', 'Change car')}</div>
         <div class="dots">${car.paints.map((c) => `<button type="button" class="dot ${c === p.paint ? 'on' : ''}" style="--c:${c}" data-act="do" data-arg="paint:${c}" data-k="do:paint:${c}" aria-label="Paint ${c}"></button>`).join('')}</div>
         <h3>World</h3><div class="row">${this.b('do', p.repairs ? 'Repair here' : 'Back on the road', { arg: 'repair' })}${this.b('do', 'Next spawn point', { arg: 'spawn' })}${this.b('do', 'Park a car ahead', { arg: 'park' })}${this.b('do', 'Add traffic', { arg: 'traffic+' })}${this.b('do', `Remove traffic (${p.traffic})`, { arg: 'traffic-', off: !p.traffic })}${this.b('do', `Repairs: ${p.repairs ? 'on' : 'off'}`, { arg: 'repairs', on: p.repairs })}</div>
-        <div class="row">${(['day', 'dusk', 'overcast'] as const).map((k) => this.b('do', k[0]!.toUpperCase() + k.slice(1), { arg: `sky:${k}`, on: this.h.settings.sky === k })).join('')}</div>`
+        <div class="row">${LIGHTS.map(([k, t]) => this.b('do', t, { arg: `sky:${k}`, on: this.h.settings.sky === k })).join('')}</div>`
           : ''
       }
       <h3>Assists</h3><div class="row">${tog('abs', 'ABS', p.v.abs)}${tog('tcs', 'Traction control', p.v.tcs)}${tog('esc', 'Stability control', p.v.esc)}${this.b('do', `Gearbox: ${p.v.auto ? 'automatic' : 'manual'}`, { arg: 'gear', on: p.v.auto })}</div>

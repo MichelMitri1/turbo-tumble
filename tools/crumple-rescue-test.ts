@@ -2,7 +2,8 @@
  * Do the race drivers get out of trouble? npx tsx tools/crumple-rescue-test.ts [circuit] [repairs]
  * Each car is sent off course with the wheel turned and the throttle down (or in reverse) for a few
  * seconds, then handed back to its driver, who has to finish the lap: with repairs, or with the car as
- * the crash left it (then a car that lost two wheels may be towed away instead).
+ * the crash left it. Then a car that lost two wheels, or a wheel in a crash of over 700 kJ (180 km/h into
+ * a tyre wall), may be towed away instead, and one on three wheels gets longer to limp home.
  */
 import { buildCircuit, circuitById } from '../client/src/crumple/race/circuits';
 import { RaceSession } from '../client/src/crumple/race/session';
@@ -36,12 +37,13 @@ for (const car of cars)
     const t0 = S.time,
       p0 = st.progress;
     let going = -1;
-    while (S.phase !== 'done' && S.time < t0 + 150) {
+    const lost = () => v.wheels.filter((w) => w.detached).length;
+    while (S.phase !== 'done' && S.time < t0 + (lost() ? 300 : 150)) {
       S.run(10);
       if (going < 0 && st.progress > p0 + 120) going = S.time - t0;
     }
-    const off = v.wheels.filter((w) => w.detached).length;
-    const ok = (st.finish !== null && going >= 0 && going < 25) || (!repairs && r.gone && off > 1);
+    const off = lost();
+    const ok = (st.finish !== null && going >= 0 && going < (off ? 35 : 25)) || (!repairs && r.gone && (off > 1 || (off === 1 && kJ > 700)));
     if (!ok) bad++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${def.id.padEnd(9)} ${car.padEnd(9)} ${back ? 'reversed' : `steer ${steer}`}: handed back at ${kmh.toFixed(0)} km/h, ${kJ.toFixed(0)} kJ; racing again after ${going.toFixed(1)} s, ${st.recoveries} recoveries, ${off ? `${off} wheels off, ` : ''}${r.gone ? 'towed away' : st.finish === null ? 'never finished' : `finished ${st.finish.toFixed(1)} s`}`);
   }

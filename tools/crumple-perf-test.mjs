@@ -7,7 +7,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SCENES = {
   'race, 8 cars': (g, q) => { g.settings.quality = q; g.applySettings(); g.settings.circuit = 'handling'; g.settings.rivals = 7; g.settings.laps = 3; g.begin('race'); },
   'split, 4 cars': (g, q) => { g.settings.quality = q; g.applySettings(); g.settings.circuit = 'handling'; g.settings.rivals = 2; g.screens.seats = ['keys', 'pad0']; g.begin('split'); },
-  'town + 6 traffic': (g, q) => { g.settings.quality = q; g.applySettings(); g.settings.map = 'meridian'; g.begin('free').then(() => { for (let i = 0; i < 6; i++) g.addTraffic(); }); },
+...Object.fromEntries(['proving', 'pinecrest', 'redmesa', 'portcalder', 'costabrisa', 'skarvik'].map((m) => [`${m} + 6 traffic`, `(g, q) => { g.settings.quality = q; g.applySettings(); g.settings.map = '${m}'; g.settings.traffic = 6; g.begin('free'); }`])),
 };
 const pick = process.argv[2] ? Object.keys(SCENES).filter((k) => k.includes(process.argv[2])) : Object.keys(SCENES);
 const b = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new', args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal', '--enable-webgl-developer-extensions', '--enable-privileged-webgl-extension', '--enable-precise-memory-info', '--js-flags=--expose-gc'], defaultViewport: { width: W, height: H } });
@@ -44,7 +44,7 @@ for (const q of (process.env.Q ?? 'low,medium,high').split(',')) for (const name
     const i = R.info, avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length), top = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length * 0.99)] ?? 0;
     return { ms: avg(t), late, n: t.length, js: avg(js), jsTop: top(js), gpu: gpu.length ? avg(gpu) : -1, gpuTop: top(gpu), ph: avg(ph), calls: i.render.calls, tris: i.render.triangles / 1e6, heap: performance.memory.usedJSHeapSize / 1e6, tex: i.memory.textures, ratio: R.getPixelRatio() };
   });
-  console.log(`${q.padEnd(7)} ${name.padEnd(17)} ${(1000 / r.ms).toFixed(1)} fps, ${r.late} of ${r.n} frames late; script ${r.js.toFixed(1)} ms (99 %: ${r.jsTop.toFixed(1)}, physics ${r.ph.toFixed(1)}), graphics ${r.gpu < 0 ? 'n/a' : `${r.gpu.toFixed(1)} ms (99 %: ${r.gpuTop.toFixed(1)})`}, ${r.calls} calls, ${r.tris.toFixed(2)} M triangles, ${r.heap.toFixed(0)} MB heap, ${r.tex} textures, scale ×${r.ratio.toFixed(2)}`);
+  console.log(`${q.padEnd(7)} ${name.padEnd(22)} ${(1000 / r.ms).toFixed(1)} fps, ${r.late} of ${r.n} frames late; script ${r.js.toFixed(1)} ms (99 %: ${r.jsTop.toFixed(1)}, physics ${r.ph.toFixed(1)}), graphics ${r.gpu < 0 ? 'n/a' : `${r.gpu.toFixed(1)} ms (99 %: ${r.gpuTop.toFixed(1)})`}, ${r.calls} calls, ${r.tris.toFixed(2)} M triangles, ${r.heap.toFixed(0)} MB heap, ${r.tex} textures, scale ×${r.ratio.toFixed(2)}`);
   await p.close();
 }
 await b.close();

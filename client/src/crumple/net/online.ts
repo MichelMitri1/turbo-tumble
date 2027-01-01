@@ -10,8 +10,6 @@ import type { RaceEvent } from '../race/rules';
 import { carById } from '../sim/specs';
 import { Vehicle, type Controls } from '../sim/vehicle';
 import { TICK_DT } from '../sim/world';
-import { MAPS } from '../world/maps';
-import type { SkyName } from '../render/stage';
 import { Cz, CZ_PROTOCOL, CRUMPLE_ROOM, type BeginMsg, type InputMsg, type JoinOptions, type LobbySettings, type LobbyState, type RaceStateMsg } from './protocol';
 import { OnlineRace } from './race';
 
@@ -201,8 +199,7 @@ export class OnlineGame {
     try {
       const def = circuitById(b.circuit);
       g.beginOnline();
-      const sky = (MAPS.find((m) => m.id === def.map)?.sky ?? 'day') as SkyName;
-      if (!(await g.prepare(def.map, b.grid.map((q) => q.car), sky)) || round !== this.round) return;
+      if (!(await g.prepare(def.map, b.grid.map((q) => q.car))) || round !== this.round) return;
       const cars = b.grid.map((q) => ({ ...q, v: new Vehicle(carById(q.car), structureOf(carById(q.car))) }));
       const race = new OnlineRace(g.map!, buildCircuit(g.map!, def), b.laps, cars, b.you);
       race.send = (t, a, c) => {
